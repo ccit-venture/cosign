@@ -316,3 +316,95 @@ describe("Web — vector layer naming", () => {
     });
   });
 });
+
+describe("Web — vector file naming forms", () => {
+  test("head.gold.svg is a variant of head, not a new layer", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Dots", deskripsi: "", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/karya/${karyaId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "200", canvas_h: "300" }).toString(),
+    });
+
+    const form = new FormData();
+    for (const name of ["head.svg", "head.gold.svg", "head.navy.svg", "legs.svg", "legs.2.svg"]) {
+      form.append(
+        "media",
+        new File([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><circle cx="10" cy="10" r="5" fill="#123"/></svg>`], name, {
+          type: "image/svg+xml",
+        })
+      );
+    }
+    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
+    expect(sections.sort()).toEqual(["head", "legs"]);
+    expect(page.match(/data-slot="head"/g)?.length).toBe(3);
+    expect(page).toContain('data-part="head.gold"');
+    expect(page).toContain('data-part="head.navy"');
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});
+
+describe("Web — stacking order from file names", () => {
+  test("numeric prefix pins the layer order", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Ordered", deskripsi: "", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/karya/${karyaId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "200", canvas_h: "300" }).toString(),
+    });
+
+    // uploaded in the wrong order on purpose; the prefix must win
+    const form = new FormData();
+    for (const name of ["30-head.svg", "10-background.svg", "20-body.svg"]) {
+      form.append(
+        "media",
+        new File([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="10" height="10"/></svg>`], name, {
+          type: "image/svg+xml",
+        })
+      );
+    }
+    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const order = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
+    expect(order.sort()).toEqual(["background", "body", "head"]);
+
+    // document order = drawing order, so background comes first in the SVG
+    const svg = page.slice(page.indexOf('id="compose-vector"'));
+    expect(svg.indexOf('data-slot="background"')).toBeLessThan(svg.indexOf('data-slot="head"'));
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});

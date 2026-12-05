@@ -117,17 +117,31 @@ function naturalWidthRatio(
 }
 
 /**
- * Layer name from an SVG file name. Trailing digits mark a variant of the same
- * layer, so the creator never has to think about slots:
- *   head.svg   → slot "head",  variant "head"
- *   head-2.svg → slot "head",  variant "head-2"
- *   legs2.svg  → slot "legs",  variant "legs2"
+ * Layer + variant + stacking order from an SVG file name.
+ *
+ *   head.svg              → layer "head",  variant "head"
+ *   head.gold.svg         → layer "head",  variant "gold"   (preferred)
+ *   head-2.svg            → layer "head",  variant "head-2" (digits = variant)
+ *   01-head.svg           → same, and "01" is the layer's stacking order
+ *
+ * The numeric prefix exists because a folder of loose files has no stacking
+ * information of its own; without it the layer order would be alphabetical.
  */
-function svgLayerName(fileName: string): { slotKey: string; label: string; part: string } {
-  const base = fileName.split("/").pop()!.replace(/\.[^.]+$/, "");
-  const slotKey = base.replace(/[-_\s]?\d+$/, "").trim() || base;
+function svgLayerName(fileName: string): {
+  slotKey: string;
+  label: string;
+  part: string;
+  order: number | null;
+} {
+  const raw = fileName.split("/").pop()!.replace(/\.[^.]+$/, "").trim();
+  const prefixed = raw.match(/^(\d{1,3})[-_.\s]+(.+)$/);
+  const base = prefixed ? prefixed[2]!.trim() : raw;
+  const order = prefixed ? Number(prefixed[1]) : null;
+  const dot = base.indexOf(".");
+  // "head.gold" → slot "head", part "gold"; "head" → slot and part "head"
+  const slotKey = (dot > 0 ? base.slice(0, dot) : base.replace(/[-_\s]?\d+$/, "")).trim() || base;
   const label = slotKey.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  return { slotKey, label, part: base };
+  return { slotKey, label, part: base, order };
 }
 
 /** Stable variant label used inside the master SVG (file name, no extension). */
@@ -836,11 +850,14 @@ export function karyaAdminController(db: Db) {
           break;
         }
 
-        const { slotKey, label, part: partName } = svgLayerName(file.name);
+        const { slotKey, label, part: partName, order } = svgLayerName(file.name);
         const slot =
           karya.findSlotByKey(id, slotKey) ??
           (() => {
-            const slotId = createLayer(id, label, slotKey);
+            // "01-head.svg" pins the stacking order; otherwise it goes on top.
+            const slotId = createLayer(id, label, slotKey, {
+              zIndex: order === null ? undefined : order * 10,
+            });
             return { id: slotId, slot_key: slotKey } as { id: string; slot_key: string };
           })();
         const stored = `${UPLOAD_DIR}/${randomUUID()}.svg`;
