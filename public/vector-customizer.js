@@ -21,9 +21,9 @@
         const active = button.getAttribute("data-part") === part;
         button.classList.toggle("border-indigo-500", active);
         button.classList.toggle("bg-indigo-50", active);
-        button.classList.toggle("text-indigo-700", active);
         button.classList.toggle("border-slate-200", !active);
-        button.classList.toggle("text-slate-600", !active);
+        button.classList.toggle("bg-slate-50", !active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
       });
   }
 

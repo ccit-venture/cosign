@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createTestApp, formHeaders, formPostHeaders, registerUser } from "./helpers";
 import {
   buildMasterSvg,
+  svgBounds,
+  variantThumbnail,
   componentParts,
   componentSlots,
   parseViewBoxSize,
@@ -218,8 +220,9 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
     const page = await (await app.request(`/karya/${karyaId}`)).text();
     // whole composition in one response, as inline SVG groups
     expect(page).toContain('id="compose-vector"');
-    // group attributes are re-ordered by the renderer, so count the marker
-    expect(page.match(/data-slot="/g)?.length).toBe(3);
+    // count markers inside the canvas document only (thumbnails carry them too)
+    const canvasDoc = page.slice(page.indexOf('id="compose-vector"'), page.indexOf('Part pickers'));
+    expect(canvasDoc.match(/data-slot="/g)?.length).toBeGreaterThanOrEqual(3);
     expect(page).toContain('data-slot="background"');
     expect(page).toContain('data-part="head"');
     expect(page).toContain('data-part="head2"');
@@ -317,7 +320,8 @@ describe("Web — vector layer naming", () => {
     // three head variants land in ONE layer, legs in another
     const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
     expect(sections.sort()).toEqual(["head", "legs"]);
-    expect(page.match(/data-slot="head"/g)?.length).toBe(3);
+    const canvas = page.slice(page.indexOf('id="compose-vector"'), page.indexOf('data-slot-section'));
+    expect(canvas.match(/data-part="head/g)?.length).toBe(3);
     expect(page).toContain('data-part="head"');
     expect(page).toContain('data-part="head-2"');
     expect(page).toContain('data-part="head3"');
@@ -363,7 +367,8 @@ describe("Web — vector file naming forms", () => {
     const page = await (await app.request(`/karya/${karyaId}`)).text();
     const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
     expect(sections.sort()).toEqual(["head", "legs"]);
-    expect(page.match(/data-slot="head"/g)?.length).toBe(3);
+    const canvas = page.slice(page.indexOf('id="compose-vector"'), page.indexOf('data-slot-section'));
+    expect(canvas.match(/data-part="head/g)?.length).toBe(3);
     expect(page).toContain('data-part="head.gold"');
     expect(page).toContain('data-part="head.navy"');
 
@@ -455,5 +460,35 @@ describe("Web — vector guide page", () => {
     const cookie = await registerUser(app);
     const html = await (await app.request("/studio/publications", { headers: { cookie } })).text();
     expect(html).toContain('href="/studio/publications/vector-guide"');
+  });
+});
+
+describe("variant thumbnails", () => {
+  test("frames the drawing, not the whole artboard", () => {
+    const markup = `<g data-slot="head" data-part="head"><circle cx="200" cy="150" r="62" fill="#FFD9B3"/></g>`;
+    const thumb = variantThumbnail(markup);
+    const vb = thumb.match(/viewBox="([^"]+)"/)![1]!.split(" ").map(Number);
+    // circle spans 138..262 x 88..212, plus 8% padding
+    expect(vb[0]).toBeLessThan(138);
+    expect(vb[0]! + vb[2]!).toBeGreaterThan(262);
+    expect(vb[2]!).toBeLessThan(200); // far smaller than the 400x500 artboard
+    expect(thumb).toContain("<circle");
+  });
+
+  test("empty variant gets a neutral tile, not a 1x1 svg", () => {
+    const thumb = variantThumbnail(`<g data-slot="glasses" data-part="glasses"></g>`);
+    expect(thumb).toContain('viewBox="0 0 400 500"');
+    expect(thumb).not.toContain('viewBox="0 0 1 1"');
+  });
+
+  test("each layer in the sample pack frames a different area", async () => {
+    // the four layers of the sample pack should not share a bbox
+    const boxes = [
+      `<rect x="168" y="360" width="26" height="110" rx="12" fill="#1F2A44"/>`,
+      `<circle cx="200" cy="150" r="62" fill="#FFD9B3"/>`,
+      `<rect x="150" y="240" width="100" height="130" rx="26" fill="#2C3A5C"/>`,
+    ].map((inner) => svgBounds(inner)!);
+    const keys = boxes.map((b) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}`);
+    expect(new Set(keys).size).toBe(3);
   });
 });

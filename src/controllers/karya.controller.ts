@@ -17,6 +17,7 @@ import {
   componentSlots,
   sanitizeSvg,
   selectVariants,
+  variantThumbnail,
   wrapAsComponent,
   type SvgComponent,
 } from "../svg";
@@ -142,6 +143,11 @@ function svgLayerName(fileName: string): {
   const slotKey = (dot > 0 ? base.slice(0, dot) : base.replace(/[-_\s]?\d+$/, "")).trim() || base;
   const label = slotKey.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   return { slotKey, label, part: base, order };
+}
+
+/** `data-part="…"` of a stored layer markup (the authoritative variant name). */
+function markupPartName(markup: string): string | null {
+  return markup.match(/data-part="([^"]+)"/)?.[1] ?? null;
 }
 
 /** Stable variant label used inside the master SVG (file name, no extension). */
@@ -1612,7 +1618,9 @@ export function karyaPublicController(db: Db) {
         if (!entry) continue;
         components.push({
           slot: entry.slot.slot_key,
-          part: vectorPartName(part),
+          // The markup already carries the variant name it was wrapped with;
+          // reading it back keeps the tray, the URL and the thumbnails in sync.
+          part: markupPartName(part.svg_markup!) ?? vectorPartName(part),
           markup: part.svg_markup!,
         });
       }
@@ -1671,12 +1679,30 @@ export function karyaPublicController(db: Db) {
       }
       const doc = masterDocument(item.id, chosen);
       if (doc) {
+        // One framed thumbnail per variant, so the tray shows the object instead
+        // of a label (same idea as Blush's swatch boxes).
+        const previews: Record<string, Record<string, string>> = {};
+        for (const slot of doc.slots) {
+          previews[slot] = {};
+          for (const part of doc.parts[slot] ?? []) {
+            const row = parts.find(
+              (candidate) =>
+                candidate.svg_markup &&
+                markupPartName(candidate.svg_markup) === part &&
+                slots.find((s) => s.id === candidate.slot_id)?.slot_key === slot
+            );
+            if (row?.svg_markup) {
+              previews[slot]![part] = variantThumbnail(row.svg_markup);
+            }
+          }
+        }
         return view(c, "homepage/karya-vector", {
           karya: { ...item, like_count, liked },
           vector: true,
           svg: doc.svg,
           slots: doc.slots,
           variants: doc.parts,
+          previews,
           chosen,
           comments: comments.byKarya(item.id),
         });

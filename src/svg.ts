@@ -305,3 +305,166 @@ export function componentParts(masterSvg: string): Record<string, string[]> {
   }
   return parts;
 }
+
+// --- variant thumbnails ------------------------------------------------
+
+export type Bounds = { x: number; y: number; w: number; h: number };
+
+/**
+ * Absolute points a path visits. Handles the absolute (upper-case) and relative
+ * (lower-case) forms of M L H V C S Q T A Z, which covers what design tools
+ * export. Control points are included on purpose: they only enlarge the box.
+ */
+function pathPoints(d: string): Array<[number, number]> {
+  const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? [];
+  const points: Array<[number, number]> = [];
+  let x = 0;
+  let y = 0;
+  let command = "";
+  let i = 0;
+
+  const num = () => Number(tokens[i++]);
+  const push = (px: number, py: number) => {
+    x = px;
+    y = py;
+    points.push([x, y]);
+  };
+
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (/[a-zA-Z]/.test(token)) {
+      command = token;
+      i++;
+      if (/[zZ]/.test(command)) continue;
+    }
+    if (!command) break;
+
+    const relative = command === command.toLowerCase();
+    const cx = relative ? x : 0;
+    const cy = relative ? y : 0;
+
+    switch (command.toUpperCase()) {
+      case "M":
+      case "L":
+      case "T":
+        push(cx + num(), cy + num());
+        // extra pairs after M are implicit L
+        if (command === "M") command = "L";
+        break;
+      case "H":
+        push(cx + num(), y);
+        break;
+      case "V":
+        push(x, cy + num());
+        break;
+      case "C":
+        push(cx + num(), cy + num());
+        push(cx + num(), cy + num());
+        push(cx + num(), cy + num());
+        break;
+      case "S":
+      case "Q":
+        push(cx + num(), cy + num());
+        push(cx + num(), cy + num());
+        break;
+      case "A":
+        num();
+        num();
+        num();
+        num();
+        num();
+        push(cx + num(), cy + num());
+        break;
+      default:
+        return points;
+    }
+  }
+  return points;
+}
+
+/**
+ * Rough bounding box of an SVG fragment, in its own coordinate space.
+ *
+ * This is for *thumbnails only*: every number in the geometry attributes is
+ * treated as a coordinate pair, which is an over-estimate for curves and arcs
+ * but always frames the drawing. Building a perfect bbox would need a real
+ * path parser and is not worth it for a 64px tile.
+ */
+export function svgBounds(markup: string): Bounds | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const add = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  };
+
+  // paths: walk the commands so relative offsets are not mistaken for points
+  for (const match of markup.matchAll(/\sd="([^"]+)"/g)) {
+    for (const point of pathPoints(match[1]!)) add(point[0], point[1]);
+  }
+  // polylines/polygons: an absolute list of pairs
+  for (const match of markup.matchAll(/\spoints="([^"]+)"/g)) {
+    const nums = (match[1]!.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+    for (let i = 0; i + 1 < nums.length; i += 2) add(nums[i]!, nums[i + 1]!);
+  }
+  // primitives with explicit geometry
+  for (const tag of markup.matchAll(/<(circle|ellipse|rect|line)\b([^>]*)>/g)) {
+    const attrs = tag[2]!;
+    const value = (name: string) => {
+      const found = attrs.match(new RegExp(`\\s${name}="(-?[\\d.]+)"`));
+      return found ? Number(found[1]) : 0;
+    };
+    if (tag[1] === "circle") {
+      const cx = value("cx");
+      const cy = value("cy");
+      const r = value("r");
+      add(cx - r, cy - r);
+      add(cx + r, cy + r);
+    } else if (tag[1] === "ellipse") {
+      const cx = value("cx");
+      const cy = value("cy");
+      const rx = value("rx");
+      const ry = value("ry");
+      add(cx - rx, cy - ry);
+      add(cx + rx, cy + ry);
+    } else if (tag[1] === "rect") {
+      const x = value("x");
+      const y = value("y");
+      add(x, y);
+      add(x + value("width"), y + value("height"));
+    } else {
+      add(value("x1"), value("y1"));
+      add(value("x2"), value("y2"));
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w <= 0 || h <= 0) return null;
+  return { x: minX, y: minY, w, h };
+}
+
+/**
+ * A single layer file, framed to its own drawing so a thumbnail shows the
+ * object instead of a mostly-empty artboard.
+ */
+export function variantThumbnail(markup: string, pad = 0.08): string {
+  const box = svgBounds(markup);
+  // An intentionally empty variant (e.g. "no glasses") has nothing to frame:
+  // fall back to the canvas so the tile looks like the others, not like a bug.
+  if (!box) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" preserveAspectRatio="xMidYMid meet">
+      <rect x="150" y="220" width="100" height="60" rx="12" fill="#E2E8F0" opacity="0.6"/>
+    </svg>`;
+  }
+  const margin = Math.max(box.w, box.h) * pad;
+  const vb = `${box.x - margin} ${box.y - margin} ${box.w + margin * 2} ${box.h + margin * 2}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${markup}</svg>`;
+}
