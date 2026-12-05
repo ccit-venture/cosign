@@ -45,7 +45,7 @@
           style="left: <%= l.box.left %>; top: <%= l.box.top %>; width: <%= l.box.width %>; height: <%= l.box.height %>; z-index: <%= l.slot.z_index %>;" />
       <% }) %>
       <% if (it.layers.length === 0) { %>
-        <p class="absolute inset-0 flex items-center justify-center text-sm text-slate-400">No parts yet</p>
+        <%~ include("/partials/placeholder", { seed: String(it.karya.user_id || it.karya.id), label: "No thumbnail" }) %>
       <% } %>
     </div>
 

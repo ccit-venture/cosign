@@ -1,11 +1,12 @@
 <% /* Layered composition card — used in explore & profile grids. Data: it.k = { judul, username, kategori, like_count, tipe, parts: { head, body, background } } */ %>
 <% const k = it.k;
    const parts = k.parts || {};
+   const up = function (p) { return "/uploads/" + String(p || "").replace(/^uploads\//, ""); };
    const empty = k.tipe !== "3d" && !k.vector && !parts.head && !parts.body && !parts.background;
    const initial = String(k.username || "?").charAt(0).toUpperCase(); %>
 <a href="/karya/<%= k.id %>" class="group block focus:outline-none focus-visible:ring-4 focus-visible:ring-studio-gold/40 rounded-2xl">
   <div class="relative aspect-[4/5] rounded-2xl overflow-hidden bg-white border border-slate-200/80 shadow-sm transition duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:border-studio-gold/60">
-    <div class="absolute inset-0 <%= empty || k.tipe === "3d" ? "checkerboard" : "bg-gradient-to-br from-studio-gold-soft to-studio-paper" %>"></div>
+    <div class="absolute inset-0 bg-gradient-to-br from-studio-gold-soft to-studio-paper"></div>
 
     <% if (k.vector) { %>
       <% /* vector work: one composed document, scaled to the card */ %>
@@ -13,7 +14,6 @@
         <%~ k.vector %>
       </div>
     <% } else { %>
-      <% const up = function (p) { return "/uploads/" + String(p || "").replace(/^uploads\//, ""); }; %>
       <% if (parts.background) { %>
         <img src="<%= up(parts.background) %>" alt="" loading="lazy"
           class="absolute inset-0 w-full h-full object-cover transition duration-500 group-hover:scale-[1.04]" />
@@ -29,20 +29,31 @@
     <% } %>
 
     <% if (k.tipe === "3d") { %>
-      <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-studio-navy/60">
-        <i class="bx bx-cube text-3xl"></i>
-        <span class="text-[11px] font-semibold uppercase tracking-wider">3D work</span>
-      </div>
+      <% if (k.asset) { %>
+        <% const ext = String(k.asset.media_path).split(".").pop().toLowerCase(); %>
+        <div class="absolute inset-0" data-model-preview data-src="<%= up(k.asset.media_path) %>"
+          data-ext="<%= ext %>" data-name="<%= k.asset.nama || 'model' %>">
+          <div data-preview-fallback class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-studio-navy/60">
+            <i class="bx bx-cube text-3xl"></i>
+            <span class="text-[11px] font-semibold uppercase tracking-wider">Loading 3D…</span>
+          </div>
+        </div>
+      <% } else { %>
+        <%~ include("/partials/placeholder", { seed: String(k.user_id || k.id) + "-3d", badge: "3D", label: "No thumbnail" }) %>
+      <% } %>
     <% } else if (empty) { %>
-      <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-400">
-        <i class="bx bx-image-add text-3xl"></i>
-        <span class="text-[11px] font-medium">No parts yet</span>
-      </div>
+      <%~ include("/partials/placeholder", { seed: String(k.user_id || k.id), label: "No thumbnail" }) %>
     <% } %>
 
     <% if (k.kategori) { %>
       <span class="absolute top-2.5 left-2.5 bg-white/85 backdrop-blur px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-studio-navy">
         <%= k.kategori %>
+      </span>
+    <% } %>
+
+    <% if (k.tipe === "3d" && k.asset_count > 0) { %>
+      <span class="absolute top-2.5 right-2.5 bg-studio-navy/80 text-white backdrop-blur px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
+        3D · <%= k.asset_count %>
       </span>
     <% } %>
 

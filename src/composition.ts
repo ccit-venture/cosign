@@ -162,10 +162,12 @@ export function slotGroups(parts: KaryaPart[], slots: KaryaSlot[]): SlotGroup[] 
 /** Attach composition (latest parts + like count) to a list of karya rows. */
 export function withComposition(items: unknown[], karya: KaryaModel) {
   const rows = items as Array<Record<string, unknown>>;
-  // Batch two queries for the whole list instead of 2 queries per karya (N+1).
+  // Batch queries for the whole list instead of 2 queries per karya (N+1).
   const ids = rows.map((k) => String(k.id));
   const partsByKarya = karya.partsForMany(ids);
   const likesByKarya = karya.likeCountsForMany(ids);
+  const assetsByKarya = karya.firstAssetsForMany(ids);
+  const assetCounts = karya.assetCountsForMany(ids);
   return rows.map((k) => {
     const id = String(k.id);
     const parts = partsByKarya[id] ?? [];
@@ -173,6 +175,8 @@ export function withComposition(items: unknown[], karya: KaryaModel) {
       ...k,
       parts: latestParts(parts),
       like_count: likesByKarya[id] ?? 0,
+      asset: assetsByKarya[id] ?? null,
+      asset_count: assetCounts[id] ?? 0,
       // Vector works are one document: the card renders the composed SVG instead
       // of stacking three <img> with canvas rules (which mangled them).
       vector:
