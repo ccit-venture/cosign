@@ -492,3 +492,41 @@ describe("variant thumbnails", () => {
     expect(new Set(keys).size).toBe(3);
   });
 });
+
+describe("Web — sample pack download (no terminal needed)", () => {
+  test("requires auth and serves a zip the OS can open", async () => {
+    const app = createTestApp();
+
+    const guest = await app.request("/studio/publications/vector-guide/pack.zip");
+    expect(guest.status).toBe(302);
+    expect(guest.headers.get("location")).toContain("/studio/login");
+
+    const cookie = await registerUser(app);
+    const res = await app.request("/studio/publications/vector-guide/pack.zip", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toContain("cosign-vector-pack.zip");
+
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(1000);
+    // local file header signature + end-of-central-directory signature
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const text = new TextDecoder().decode(bytes);
+    for (const name of ["01-background.svg", "04-head.gold.svg", "README.txt"]) {
+      expect(text).toContain(name);
+    }
+  });
+
+  test("the guide links the download, not a terminal command as the main path", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const html = await (
+      await app.request("/studio/publications/vector-guide", { headers: { cookie } })
+    ).text();
+    expect(html).toContain('href="/studio/publications/vector-guide/pack.zip"');
+    expect(html).toContain("Download the sample pack");
+    // the CLI hint is still there, but tucked away
+    expect(html).toContain("Untuk maintainer");
+  });
+});

@@ -151,16 +151,29 @@
     <h2 class="font-extrabold text-studio-navy flex items-center gap-2 mb-2">
       <i class="bx bx-package text-xl text-studio-gold-deep"></i> Try it with the sample pack
     </h2>
-    <p class="text-sm text-studio-navy mb-3">
-      13 ready-made SVG files that follow the standard above. Upload them into a new work to see
-      how layer, variant and order behave.
+    <p class="text-sm text-studio-navy mb-4">
+      <strong>13 ready-made SVG files</strong> that follow the standard above. Download them,
+      open one in Illustrator to see the artboard, then upload them into a new work to see how
+      layer, variant and order behave.
     </p>
-    <pre class="bg-white/70 border border-studio-gold/30 rounded-xl p-3 text-xs text-studio-navy overflow-x-auto">bun run seed:vector                      # writes demo-assets/vector/
+
+    <a href="/studio/publications/vector-guide/pack.zip"
+      class="inline-flex items-center gap-2 bg-studio-navy text-white px-5 py-2.5 rounded-xl text-sm font-extrabold hover:bg-studio-navy-deep">
+      <i class="bx bx-download text-lg"></i> Download the sample pack (.zip)
+    </a>
+    <p class="text-xs text-studio-navy/70 mt-2">
+      13 SVG files + README. Artboard 400 × 500, all files drawn at their final position.
+    </p>
+
+    <details class="mt-4">
+      <summary class="text-xs font-semibold text-studio-navy/70 cursor-pointer">Untuk maintainer (CLI)</summary>
+      <pre class="bg-white/70 border border-studio-gold/30 rounded-xl p-3 text-xs text-studio-navy overflow-x-auto mt-2">bun run seed:vector                      # writes demo-assets/vector/
 bun run seed:vector &lt;username&gt; --fill     # also creates the work "Vector Sample"
 bun run seed:anchor &lt;username&gt;            # the raster (canvas) equivalent</pre>
-    <p class="text-xs text-studio-navy/70 mt-2">
-      The files live in <span class="font-mono">demo-assets/</span>, which is not committed —
-      they are a reference, not production content.
-    </p>
+      <p class="text-xs text-studio-navy/70 mt-1">
+        The zip is generated from <span class="font-mono">src/vector-sample-pack.ts</span>, the
+        same source the seeder writes, so both can never disagree.
+      </p>
+    </details>
   </section>
 </div>

@@ -11,6 +11,8 @@ import { view, redirect, flashSuccess, flashError, renderFragment, type AppEnv }
 import { partsByCategory, latestParts, parseViewBox, partLayout, layersFor, slotGroups } from "../composition";
 import { saveImage, MAX_UPLOAD_BODY } from "../uploads";
 import { imageSize } from "../imagesize";
+import { PACK, PACK_HEIGHT, PACK_WIDTH } from "../vector-sample-pack";
+import { zipFiles } from "../zip";
 import {
   buildMasterSvg,
   componentParts,
@@ -275,6 +277,34 @@ export function karyaAdminController(db: Db) {
   // GET /studio/publications/vector-guide — export standard for the design team
   app.get("/publications/vector-guide", requireAuth(db), (c) => {
     return view(c, "studio/vector-guide", {});
+  });
+
+  // GET /studio/publications/vector-guide/pack.zip — the reference files
+  app.get("/publications/vector-guide/pack.zip", requireAuth(db), (c) => {
+    const readme = [
+      "CoSign — vector sample pack",
+      "",
+      `Artboard: ${PACK_WIDTH} × ${PACK_HEIGHT}`,
+      "",
+      "Every file is one layer, drawn at its final position on that artboard.",
+      "The numeric prefix is the stacking order (01 = back).",
+      "A dot in the name marks a variant: head.svg, head.gold.svg, head.square.svg.",
+      "",
+      "Upload them all at once: a work → Switch to vector mode → Add SVG layers.",
+      "",
+      "Files:",
+      ...Object.keys(PACK).map((name) => `  ${name}`),
+      "",
+    ].join("\n");
+
+    const zip = zipFiles({ ...PACK, "README.txt": readme });
+    return new Response(zip, {
+      headers: {
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="cosign-vector-pack.zip"',
+        "content-length": String(zip.length),
+      },
+    });
   });
 
   // GET /studio/publications/new — dedicated page for creating a work

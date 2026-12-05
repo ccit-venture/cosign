@@ -202,7 +202,9 @@ dibersihkan (hapus karya/part = file ikut terhapus).
   Standarnya: satu artboard, tiap layer digambar di posisi final, satu file per
   layer, nama `layer.varian.svg`, prefix angka = urutan tumpukan. Sanitasi
   `src/svg.ts` (allowlist) wajib dilalui sebelum file disimpan — jangan menulis
-  SVG mentah ke `uploads/`.
+  SVG mentah ke `uploads/`. Sampel acuan hidup di `src/vector-sample-pack.ts`
+  dan disajikan sebagai unduhan (`/studio/publications/vector-guide/pack.zip`,
+  `src/zip.ts`) — jangan menambah dependency hanya untuk membuat zip.
 
 - **Menambahkan JSON API / fetch ke endpoint JSON** — project ini form POST
   (PRG). HTMX boleh, tapi responsnya HTML fragmen (lihat "Form & Request").

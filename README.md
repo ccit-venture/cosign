@@ -128,6 +128,7 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | POST | `/studio/publications` | buat karya (judul, deskripsi, kategori, tipe) | ✓ |
 | GET | `/studio/publications/new` | `studio/karya/new` — form buat karya (halaman sendiri) | ✓ |
 | GET | `/studio/publications/vector-guide` | `studio/vector-guide` — standar ekspor layer SVG | ✓ |
+| GET | `/studio/publications/vector-guide/pack.zip` | sampel 13 file SVG (unduhan) | ✓ |
 | GET | `/studio/karya/:id` | `studio/karya/show` — kelola parts (2D) | ✓ (owner) |
 | GET | `/studio/karya/:id/slots` | `studio/karya/slots` — layer builder (drag & drop) | ✓ (owner) |
 | POST | `/studio/karya/:id/mode` | pindah mode `canvas` ⇄ `vector` | ✓ (owner) |
@@ -155,8 +156,10 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 
 Panduan ekspor layer SVG untuk tim desain ada di `/studio/publications/vector-guide`
 (6 aturan: satu artboard, gambar di posisi final, satu file per layer, nama
-`layer.varian.svg`, prefix angka = urutan tumpukan, upload sekaligus). Sampel
-13 file: `bun run seed:vector` (tulis `demo-assets/vector/`) atau
+`layer.varian.svg`, prefix angka = urutan tumpukan, upload sekaligus).
+**Sampel 13 file bisa diunduh langsung dari halaman itu** (tombol "Download the
+sample pack") — tim desain tidak perlu terminal. Untuk maintainer tersedia
+`bun run seed:vector` (tulis `demo-assets/vector/`) atau
 `bun run seed:vector <username> --fill` (sekaligus buat karya "Vector Sample").
 
 Karya punya dua **mode render**: `canvas` (part PNG dengan anchor — drag &
