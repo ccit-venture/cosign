@@ -530,3 +530,51 @@ describe("Web — sample pack download (no terminal needed)", () => {
     expect(html).toContain("Untuk maintainer");
   });
 });
+
+describe("Web — vector works on cards", () => {
+  test("explore card inlines the composed SVG, no /uploads/uploads or raw svg <img>", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Card Vector", deskripsi: "", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/karya/${karyaId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
+    });
+    const form = new FormData();
+    for (const [name, inner] of [
+      ["01-background.svg", '<rect width="400" height="500" fill="#FDF3D7"/>'],
+      ["02-legs.svg", '<rect x="168" y="360" width="26" height="110" rx="12" fill="#1F2A44"/>'],
+      ["03-head.svg", '<circle cx="200" cy="150" r="62" fill="#FFD9B3"/>'],
+    ] as const) {
+      form.append("media", new File(
+        [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">${inner}</svg>`],
+        name,
+        { type: "image/svg+xml" }
+      ));
+    }
+    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const home = await (await app.request("/")).text();
+    // the card carries the composed layers as markup…
+    expect(home).toContain('data-slot="head"');
+    // …and definitely not the old broken paths
+    expect(home).not.toContain("/uploads/uploads/");
+    // the composed markup must be wrapped in an <svg> so the browser can draw it
+    expect(home).toMatch(/<svg[^>]*viewBox="0 0 400 500"[^>]*>\s*<g data-slot="background"/);
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});

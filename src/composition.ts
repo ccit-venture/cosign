@@ -168,12 +168,42 @@ export function withComposition(items: unknown[], karya: KaryaModel) {
   const likesByKarya = karya.likeCountsForMany(ids);
   return rows.map((k) => {
     const id = String(k.id);
+    const parts = partsByKarya[id] ?? [];
     return {
       ...k,
-      parts: latestParts(partsByKarya[id] ?? []),
+      parts: latestParts(parts),
       like_count: likesByKarya[id] ?? 0,
+      // Vector works are one document: the card renders the composed SVG instead
+      // of stacking three <img> with canvas rules (which mangled them).
+      vector:
+        String(k.render_mode ?? "canvas") === "vector"
+          ? buildVectorPreview(parts, String(k.view_box ?? ""))
+          : null,
     };
   });
+}
+
+/**
+ * Default composition of a vector work, ready to inline in a card.
+ * Returns null when the work has no SVG layers (falls back to the img stack).
+ */
+export function buildVectorPreview(parts: KaryaPart[], viewBox: string): string | null {
+  const layers = parts.filter((part) => part.svg_markup);
+  if (layers.length === 0) return null;
+  const seen = new Set<string>();
+  const chosen: string[] = [];
+  for (const part of layers) {
+    const slot = part.slot_id ?? part.kategori;
+    if (seen.has(slot)) continue;
+    seen.add(slot);
+    chosen.push(part.svg_markup!);
+  }
+  // A bare <g> cannot be rendered on its own: wrap it in the canvas document.
+  const box = parseViewBox(viewBox);
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box.w} ${box.h}" ` +
+    `preserveAspectRatio="xMidYMid meet">${chosen.join("")}</svg>`
+  );
 }
 
 function clampUnit(value: number | null | undefined): number {

@@ -14,7 +14,7 @@ const url = function (kategori, sort) {
   return out ? "/?" + out : "/";
 };
 const up = function (p) { return "/uploads/" + String(p || "").replace(/^uploads\//, ""); };
-const showcase = it.karya.filter(function (k) { return k.tipe !== "3d" && k.parts && (k.parts.body || k.parts.head || k.parts.background); }).slice(0, 3);
+const showcase = it.karya.filter(function (k) { return k.tipe !== "3d" && (k.vector || (k.parts && (k.parts.body || k.parts.head || k.parts.background))); }).slice(0, 3);
 %>
 
 <!-- Hero -->
@@ -81,14 +81,18 @@ const showcase = it.karya.filter(function (k) { return k.tipe !== "3d" && k.part
                "right-2 top-8 rotate-6 w-32 z-10"
              ][i]; %>
           <a href="/karya/<%= k.id %>" class="absolute <%= style %> aspect-[4/5] rounded-2xl overflow-hidden bg-studio-paper shadow-2xl ring-4 ring-white/10 hover:-translate-y-2 transition duration-300">
-            <% if (k.parts.background) { %>
-              <img src="<%= up(k.parts.background) %>" alt="" class="absolute inset-0 w-full h-full object-cover" />
-            <% } %>
-            <% if (k.parts.body) { %>
-              <img src="<%= up(k.parts.body) %>" alt="" class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain" />
-            <% } %>
-            <% if (k.parts.head) { %>
-              <img src="<%= up(k.parts.head) %>" alt="" class="absolute top-[8%] left-1/2 -translate-x-1/2 w-2/5 object-contain" />
+            <% if (k.vector) { %>
+              <div class="absolute inset-0 p-1 [&>svg]:w-full [&>svg]:h-full"><%~ k.vector %></div>
+            <% } else { %>
+              <% if (k.parts.background) { %>
+                <img src="<%= up(k.parts.background) %>" alt="" class="absolute inset-0 w-full h-full object-cover" />
+              <% } %>
+              <% if (k.parts.body) { %>
+                <img src="<%= up(k.parts.body) %>" alt="" class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain" />
+              <% } %>
+              <% if (k.parts.head) { %>
+                <img src="<%= up(k.parts.head) %>" alt="" class="absolute top-[8%] left-1/2 -translate-x-1/2 w-2/5 object-contain" />
+              <% } %>
             <% } %>
           </a>
         <% }) %>
