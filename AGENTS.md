@@ -127,6 +127,29 @@ test/                       # unit test
 
 - Semua mutasi pakai `<form method="post">` → controller → `redirect(c, ...)`
   (PRG). Jangan buat JSON API / fetch.
+- **Pengecualian: HTMX untuk aksi kecil.** Form boleh diberi `hx-post` +
+  `hx-target` + `hx-swap` supaya tidak reload halaman. Aturannya tetap:
+  - respons **HTML fragmen**, bukan JSON (`renderFragment()` di `src/view.ts`,
+    template di `views/studio/partials/` tanpa layout);
+  - route yang sama melayani dua jalur: ada header `HX-Request` → fragmen 200;
+    tidak ada → `redirect` 302 (jalur no-JS, dipakai semua tes lama);
+  - error pada jalur HTMX pakai `HX-Redirect` (lihat `failRedirect()`), jangan
+    balas halaman penuh — fragmen tidak boleh berisi `<html>`;
+  - **jangan pernah swap elemen kanvas** (`#compose`) karena state drag hilang;
+    kirim data lewat header `HX-Trigger` (event `cosign:variant` untuk mengganti
+    gambar, `cosign:layers` untuk menambah layer baru);
+  - untuk menambah elemen di bagian halaman lain pakai **OOB**
+    (`hx-swap-oob="beforeend:#target"`), contoh: hidden field layout untuk
+    layer baru;
+  - **batasan htmx**: swap OOB non-inline (`beforeend`, `afterbegin`, …) hanya
+    memakai *children* elemen OOB — elemen pembungkusnya hilang. Jadi jangan
+    mengandalkan OOB untuk menyisipkan elemen ber-style (chip strip dikloning
+    di klien dari `<template>`); OOB aman untuk konten yang memang mau
+    ditempel apa adanya (mis. `<span><input hidden></span>`);
+  - aksi yang menambah entitas memakai `hx-target` + `hx-swap="beforeend"` ke
+    container-nya (`#layer-cards`), bukan mengganti seluruh halaman;
+  - listener di `public/studio-canvas.js` harus **delegated** (document-level),
+    karena swap mengganti node di dalam kartu.
 - `c.req.parseBody()` untuk baca form (urlencoded/multipart; field file
   kembali sebagai `File`).
 - Flash message: `flashSuccess` / `flashError` sebelum redirect; tampilkan di
@@ -174,7 +197,8 @@ dibersihkan (hapus karya/part = file ikut terhapus).
 
 ## Hal yang Sering Salah
 
-- **Menambahkan JSON API / fetch** — project ini murni form POST (PRG).
+- **Menambahkan JSON API / fetch ke endpoint JSON** — project ini form POST
+  (PRG). HTMX boleh, tapi responsnya HTML fragmen (lihat "Form & Request").
 - **`layout`/`include` tanpa prefix `/`** — template gagal ditemukan.
 - **Pakai `it.content` di layout** — Eta v4 mengirim body sebagai `it.body`.
 - **Mount controller sama di dua prefix dengan path tumpang tindih** — route

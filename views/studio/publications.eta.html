@@ -7,65 +7,35 @@
   <div>
     <p class="text-xs font-semibold text-slate-500 mb-1"><a href="/studio" class="hover:text-studio-navy"><i class="bx bx-arrow-back"></i> Dashboard</a></p>
     <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-studio-navy">Publications</h1>
-    <p class="text-sm text-slate-500 mt-1">Create a new work, then add image parts like blush.design collections.</p>
+    <p class="text-sm text-slate-500 mt-1">Every work you published, newest first.</p>
   </div>
   <div class="flex items-center gap-2">
     <a href="/profil/<%= it.user.username %>"
       class="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-4 py-2.5 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-100">
       <i class="bx bx-id-card text-lg"></i> View public profile
     </a>
-    <a href="#new-work"
+    <a href="/studio/publications/new"
       class="inline-flex items-center gap-1.5 bg-studio-gold text-studio-navy px-4 py-2.5 rounded-xl text-sm font-extrabold hover:bg-studio-gold-deep hover:text-white shadow-sm">
       <i class="bx bx-plus text-lg"></i> New Work
     </a>
   </div>
 </div>
 
-<!-- New work -->
-<section id="new-work" class="bg-white border-2 border-dashed border-studio-gold rounded-2xl p-5 sm:p-6 mb-8 scroll-mt-4">
-  <h2 class="font-extrabold text-studio-navy flex items-center gap-2"><i class="bx bx-plus-circle text-xl text-studio-gold-deep"></i> Create a new work</h2>
-  <p class="text-xs text-slate-500 mt-1 mb-4">Start with a title — you will add head, body &amp; background images (or 3D assets) on the next step.</p>
-  <form method="post" action="/studio/publications" class="grid sm:grid-cols-2 gap-3">
-    <div>
-      <label class="block text-sm font-medium mb-1" for="judul">Title</label>
-      <input id="judul" name="judul" required placeholder="Poster Konser Amal"
-        class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold" />
-    </div>
-    <div>
-      <label class="block text-sm font-medium mb-1" for="kategori">Category</label>
-      <select id="kategori" name="kategori" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
-        <% it.kategoriList.forEach(function (k) { %>
-          <option value="<%= k %>"><%= k %></option>
-        <% }) %>
-      </select>
-    </div>
-    <div class="sm:col-span-2">
-      <label class="block text-sm font-medium mb-1" for="deskripsi">Description</label>
-      <textarea id="deskripsi" name="deskripsi" rows="2" placeholder="Short description of your work"
-        class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold"></textarea>
-    </div>
-    <fieldset class="sm:col-span-2">
-      <legend class="block text-sm font-medium mb-1">Work type</legend>
-      <div class="grid grid-cols-2 gap-2">
-        <label class="border border-slate-300 rounded-xl px-3 py-2.5 text-sm cursor-pointer has-[:checked]:border-studio-gold has-[:checked]:bg-studio-gold-soft">
-          <input type="radio" name="tipe" value="2d" checked class="mr-1 accent-[#c98a00]" />
-          <i class="bx bx-layer mr-1"></i>2D parts
-          <span class="block text-xs text-slate-500 ml-5">Head, body &amp; background images</span>
-        </label>
-        <label class="border border-slate-300 rounded-xl px-3 py-2.5 text-sm cursor-pointer has-[:checked]:border-studio-gold has-[:checked]:bg-studio-gold-soft">
-          <input type="radio" name="tipe" value="3d" class="mr-1 accent-[#c98a00]" />
-          <i class="bx bx-cube mr-1"></i>3D assets
-          <span class="block text-xs text-slate-500 ml-5">GLB, GLTF, OBJ, FBX, STL, USDZ</span>
-        </label>
-      </div>
-    </fieldset>
-    <div class="sm:col-span-2">
-      <button type="submit" class="inline-flex items-center gap-1.5 bg-studio-navy text-white font-semibold px-5 py-2.5 rounded-xl hover:bg-studio-navy-deep">
-        <i class="bx bx-plus"></i> Create work
-      </button>
-    </div>
-  </form>
-</section>
+<!-- New work: its own page -->
+<div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 mb-8 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h2 class="font-extrabold text-studio-navy flex items-center gap-2">
+      <i class="bx bx-plus-circle text-xl text-studio-gold-deep"></i> Create a new work
+    </h2>
+    <p class="text-xs text-slate-500 mt-1">
+      Title, category and description first — then add the layers on the work's page.
+    </p>
+  </div>
+  <a href="/studio/publications/new"
+    class="inline-flex items-center gap-1.5 bg-studio-navy text-white px-4 py-2.5 rounded-xl text-sm font-extrabold hover:bg-studio-navy-deep">
+    <i class="bx bx-plus"></i> New work
+  </a>
+</div>
 
 <!-- All works -->
 <div class="flex items-center justify-between mb-3">
@@ -121,7 +91,7 @@
               <a href="/studio/karya/<%= k.id %>" class="text-studio-navy hover:underline"><i class="bx bx-layer"></i> Manage Parts</a>
             <% } %>
             <form method="post" action="/studio/karya/<%= k.id %>/delete" class="inline ml-auto"
-              onsubmit="return confirm('Delete this work? All parts & assets will be removed.')">
+              data-confirm="Delete this work? All parts &amp; assets will be removed.">
               <button type="submit" class="text-rose-600 hover:underline"><i class="bx bx-trash"></i> Delete</button>
             </form>
           </div>

@@ -1,0 +1,318 @@
+import { describe, expect, test } from "bun:test";
+import { createTestApp, formHeaders, formPostHeaders, registerUser } from "./helpers";
+import {
+  buildMasterSvg,
+  componentParts,
+  componentSlots,
+  parseViewBoxSize,
+  sameViewBox,
+  sanitizeSvg,
+  selectVariants,
+  wrapAsComponent,
+} from "../src/svg";
+
+const GOOD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+  <path d="M10 10 L100 100" fill="#1f2a44"/>
+  <circle cx="200" cy="150" r="70" fill="#ffd9b3"/>
+</svg>`;
+
+describe("sanitizeSvg — hostile payloads are rejected", () => {
+  const evil: [string, string][] = [
+    ["script", `<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>`],
+    ["onload", `<svg viewBox="0 0 10 10" onload="alert(1)"></svg>`],
+    ["foreignObject", `<svg viewBox="0 0 10 10"><foreignObject><iframe src="//evil"></iframe></foreignObject></svg>`],
+    ["iframe", `<svg viewBox="0 0 10 10"><iframe src="//evil"></iframe></svg>`],
+    ["js href", `<svg viewBox="0 0 10 10"><a href="javascript:alert(1)"><text>x</text></a></svg>`],
+    ["embedded raster", `<svg viewBox="0 0 10 10"><image href="https://evil/x.png"/></svg>`],
+    ["style import", `<svg viewBox="0 0 10 10"><style>@import url(//evil/x.css)</style></svg>`],
+    ["doctype entity", `<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg viewBox="0 0 10 10"/>`],
+    ["external use", `<svg viewBox="0 0 10 10"><use href="https://evil/s.svg#a"/></svg>`],
+  ];
+
+  for (const [name, payload] of evil) {
+    test(`rejects ${name}`, () => {
+      const result = sanitizeSvg(payload);
+      expect(result.ok).toBe(false);
+    });
+  }
+
+  test("rejects a file without viewBox", () => {
+    const result = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("viewBox");
+  });
+
+  test("rejects non-SVG text", () => {
+    expect(sanitizeSvg("just a text file").ok).toBe(false);
+  });
+
+  test("rejects oversized markup", () => {
+    const huge = `<svg viewBox="0 0 10 10">${"<rect x='1' y='1' width='1' height='1'/>".repeat(60000)}</svg>`;
+    expect(sanitizeSvg(huge).ok).toBe(false);
+  });
+});
+
+describe("sanitizeSvg — real exports survive", () => {
+  test("keeps drawing elements and presentation attributes", () => {
+    const result = sanitizeSvg(GOOD);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.viewBox).toBe("0 0 400 500");
+    expect(result.svg).toContain("<path");
+    expect(result.svg).toContain('fill="#1f2a44"');
+    expect(result.svg).toContain("<circle");
+    expect(result.svg).not.toContain("<script");
+  });
+
+  test("drops unknown elements but keeps the drawing", () => {
+    const result = sanitizeSvg(
+      `<svg viewBox="0 0 10 10" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:version="1.0">
+        <metadata>hi</metadata><sodipodi:namedview pagecolor="#fff"/>
+        <path d="M0 0 L10 10" stroke="#000"/>
+      </svg>`
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.svg).toContain("<path");
+    expect(result.svg).not.toContain("inkscape");
+    expect(result.svg).not.toContain("<metadata");
+  });
+
+  test("keeps groups and gradient defs", () => {
+    const result = sanitizeSvg(`<svg viewBox="0 0 100 100">
+      <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs>
+      <g transform="translate(5 5)"><rect width="10" height="10" fill="url(#g)"/></g>
+    </svg>`);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.svg).toContain("linearGradient");
+    expect(result.svg).toContain('transform="translate(5 5)"');
+  });
+});
+
+describe("viewBox helpers", () => {
+  test("parseViewBoxSize", () => {
+    expect(parseViewBoxSize("0 0 400 500")).toEqual({ w: 400, h: 500 });
+    expect(parseViewBoxSize("bad")).toBeNull();
+    expect(parseViewBoxSize("0 0 0 10")).toBeNull();
+  });
+
+  test("sameViewBox tolerates sub-pixel drift", () => {
+    expect(sameViewBox("0 0 400 500", "0 0 400 500")).toBe(true);
+    expect(sameViewBox("0 0 400 500", "0 0 400.2 499.8")).toBe(true);
+    expect(sameViewBox("0 0 400 500", "0 0 800 500")).toBe(false);
+  });
+});
+
+describe("Blush-style composition", () => {
+  test("one file per layer is wrapped into a component group", () => {
+    const layer = sanitizeSvg(`<svg viewBox="0 0 400 500"><circle cx="200" cy="150" r="70" fill="#ffd9b3"/></svg>`);
+    expect(layer.ok).toBe(true);
+    if (!layer.ok) return;
+
+    const group = wrapAsComponent(layer.svg, "head", "Smiling");
+    expect(group).toContain('data-slot="head"');
+    expect(group).toContain('data-part="Smiling"');
+    expect(group).toContain("<circle");
+    // the per-file <svg> wrapper is gone, the platform owns the canvas
+    expect(group.match(/<svg/g)).toBeNull();
+  });
+
+  test("master document holds every component in drawing order", () => {
+    const master = buildMasterSvg("0 0 400 500", [
+      { slot: "background", part: "cream", markup: `<g data-slot="background" data-part="cream"><rect width="400" height="500" fill="#fdf3d7"/></g>` },
+      { slot: "head", part: "smile", markup: `<g data-slot="head" data-part="smile"><circle cx="200" cy="150" r="70"/></g>` },
+      { slot: "head", part: "wink", markup: `<g data-slot="head" data-part="wink"><circle cx="200" cy="150" r="60"/></g>` },
+    ]);
+    expect(master.startsWith("<svg")).toBe(true);
+    expect(master).toContain('viewBox="0 0 400 500"');
+    expect(componentSlots(master)).toEqual(["background", "head"]);
+    expect(componentParts(master)).toEqual({ background: ["cream"], head: ["smile", "wink"] });
+  });
+
+  test("selectVariants hides everything but the chosen variant", () => {
+    const master = buildMasterSvg("0 0 10 10", [
+      { slot: "head", part: "a", markup: `<g data-slot="head" data-part="a"><rect width="1" height="1"/></g>` },
+      { slot: "head", part: "b", markup: `<g data-slot="head" data-part="b"><rect width="2" height="2"/></g>` },
+      { slot: "body", part: "x", markup: `<g data-slot="body" data-part="x"><rect width="3" height="3"/></g>` },
+    ]);
+
+    const withB = selectVariants(master, { head: "b" });
+    // "a" is hidden, "b" and body/x stay visible
+    expect(withB).toMatch(/data-part="a"[^>]*display="none"/);
+    expect(withB).not.toMatch(/data-part="b"[^>]*display="none"/);
+    expect(withB).not.toMatch(/data-part="x"[^>]*display="none"/);
+
+    // no choice → the first variant of each slot is the default
+    const plain = selectVariants(master, {});
+    expect(plain).not.toContain('display="none"');
+  });
+
+  test("selectVariants is idempotent (already-hidden stays hidden)", () => {
+    const master = buildMasterSvg("0 0 10 10", [
+      { slot: "head", part: "a", markup: `<g data-slot="head" data-part="a"><rect width="1" height="1"/></g>` },
+      { slot: "head", part: "b", markup: `<g data-slot="head" data-part="b"><rect width="2" height="2"/></g>` },
+    ]);
+    const once = selectVariants(master, { head: "b" });
+    const twice = selectVariants(once, { head: "b" });
+    expect(twice.match(/display="none"/g)?.length).toBe(1);
+  });
+});
+
+describe("Web — vector mode (upload SVG layers, render one document)", () => {
+  async function setup() {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Vector", deskripsi: "", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/karya/${karyaId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
+    });
+    return { app, cookie, karyaId };
+  }
+
+  const svgFile = (name: string, inner: string) =>
+    new File(
+      [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">${inner}</svg>`],
+      name,
+      { type: "image/svg+xml" }
+    );
+
+  async function upload(app: any, cookie: string, karyaId: string, files: File[]) {
+    const form = new FormData();
+    for (const file of files) form.append("media", file);
+    return app.request(`/studio/karya/${karyaId}/layers/svg`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+  }
+
+  test("one SVG per layer becomes a master document", async () => {
+    const { app, cookie, karyaId } = await setup();
+    const res = await upload(app, cookie, karyaId, [
+      svgFile("background.svg", `<rect width="400" height="500" fill="#fdf3d7"/>`),
+      svgFile("head.svg", `<circle cx="200" cy="150" r="70" fill="#ffd9b3"/>`),
+      svgFile("head2.svg", `<circle cx="200" cy="150" r="60" fill="#e8a100"/>`),
+    ]);
+    expect(res.status).toBe(302);
+
+    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    // whole composition in one response, as inline SVG groups
+    expect(page).toContain('id="compose-vector"');
+    // group attributes are re-ordered by the renderer, so count the marker
+    expect(page.match(/data-slot="/g)?.length).toBe(3);
+    expect(page).toContain('data-slot="background"');
+    expect(page).toContain('data-part="head"');
+    expect(page).toContain('data-part="head2"');
+    // tray buttons know slot + variant
+    expect(page).toContain('class="vector-pick');
+    expect(page).toContain('data-slot-key="head"');
+
+    // ?head=head2 hides the other variant server-side
+    const chosen = await (await app.request(`/karya/${karyaId}?head=head2`)).text();
+    expect(chosen.match(/display="none"/g)?.length).toBe(1);
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("an SVG from another artboard is rejected", async () => {
+    const { app, cookie, karyaId } = await setup();
+    const wrongSize = new File(
+      [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><circle cx="1" cy="1" r="1"/></svg>`],
+      "big.svg",
+      { type: "image/svg+xml" }
+    );
+    const res = await upload(app, cookie, karyaId, [wrongSize]);
+    expect(res.status).toBe(302);
+
+    // nothing was stored: no layer card, no vector document
+    const builder = await (await app.request(`/studio/karya/${karyaId}/slots`, { headers: { cookie } })).text();
+    expect(builder).not.toContain('id="slot-card-');
+    const publicPage = await (await app.request(`/karya/${karyaId}`)).text();
+    expect(publicPage).not.toContain("compose-vector");
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("a hostile SVG is never stored", async () => {
+    const { app, cookie, karyaId } = await setup();
+    const evil = new File(
+      [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500"><script>alert(1)</script><circle cx="1" cy="1" r="1"/></svg>`],
+      "evil.svg",
+      { type: "image/svg+xml" }
+    );
+    await upload(app, cookie, karyaId, [evil]);
+
+    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    expect(page).not.toContain("<script>alert(1)</script>");
+    expect(page).not.toContain("compose-vector");
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});
+
+describe("Web — vector layer naming", () => {
+  test("trailing digits make a variant of the same layer", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Names", deskripsi: "", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/karya/${karyaId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
+    });
+
+    const svg = (inner: string) =>
+      new File(
+        [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">${inner}</svg>`],
+        "",
+        { type: "image/svg+xml" }
+      );
+    const form = new FormData();
+    const names = ["head.svg", "head-2.svg", "head3.svg", "legs.svg"];
+    names.forEach((name, index) => {
+      const file = svg(`<circle cx="200" cy="${100 + index * 10}" r="10" fill="#123456"/>`);
+      form.append("media", new File([file], name, { type: "image/svg+xml" }));
+    });
+    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    // three head variants land in ONE layer, legs in another
+    const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
+    expect(sections.sort()).toEqual(["head", "legs"]);
+    expect(page.match(/data-slot="head"/g)?.length).toBe(3);
+    expect(page).toContain('data-part="head"');
+    expect(page).toContain('data-part="head-2"');
+    expect(page).toContain('data-part="head3"');
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});

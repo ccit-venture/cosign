@@ -126,7 +126,14 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | GET | `/studio/karya` | 301 → `/studio/publications` (path lama) | — |
 | GET | `/studio/publications` | `studio/publications` — semua karya + form buat | ✓ |
 | POST | `/studio/publications` | buat karya (judul, deskripsi, kategori, tipe) | ✓ |
+| GET | `/studio/publications/new` | `studio/karya/new` — form buat karya (halaman sendiri) | ✓ |
 | GET | `/studio/karya/:id` | `studio/karya/show` — kelola parts (2D) | ✓ (owner) |
+| GET | `/studio/karya/:id/slots` | `studio/karya/slots` — layer builder (drag & drop) | ✓ (owner) |
+| POST | `/studio/karya/:id/mode` | pindah mode `canvas` ⇄ `vector` | ✓ (owner) |
+| POST | `/studio/karya/:id/layers/svg` | upload SVG (satu file = satu layer/varian) | ✓ (owner) |
+| POST | `/studio/karya/:id/layers/drop` | drop gambar → satu file jadi satu layer | ✓ (owner) |
+| POST | `/studio/karya/:id/layout` | simpan posisi/ukuran layer (HTMX: 204 + toast) | ✓ (owner) |
+| POST | `/studio/karya/:id/slots/reorder` | urutan tumpukan layer | ✓ (owner) |
 | POST | `/studio/karya/:id/parts` | upload part gambar (head/body/background) | ✓ (owner) |
 | POST | `/studio/karya/:id/parts/:pid/delete` | hapus part | ✓ (owner) |
 | GET | `/studio/karya/:id/3d` | `studio/karya/show3d` — kelola asset 3D | ✓ (owner) |
@@ -144,6 +151,16 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | POST | `/admin/users/:id/reactivate` | aktifkan lagi | ✓ (admin) |
 | POST | `/admin/users/:id/role` | ubah role member ⇄ admin | ✓ (admin) |
 | GET | `/admin/log` | `admin/log` — audit trail aksi admin | ✓ (admin) |
+
+Karya punya dua **mode render**: `canvas` (part PNG dengan anchor — drag &
+resize di builder) dan `vector` (satu file SVG per layer, digabung jadi satu
+dokumen SVG; ganti varian = flip `<g display>` tanpa request, bisa diunduh
+sebagai SVG). Standar vector: satu artboard, satu file per layer, nama file =
+nama layer, akhiran angka = varian (`head.svg`, `head-2.svg`).
+
+Aksi kecil di builder memakai HTMX (respons **fragmen HTML**, bukan JSON), dan
+menyimpan posisi memakai `204 No Content` + toast. Tanpa JavaScript semua form
+tetap bekerja (302 + redirect).
 
 Semua mutasi via form POST (PRG). Karya punya `tipe` **2d** (part gambar) atau
 **3d** (asset 3D). Upload gambar (part & avatar) divalidasi: hanya

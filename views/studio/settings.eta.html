@@ -29,7 +29,7 @@
           <button type="submit" class="bg-studio-gold text-studio-navy px-4 py-1.5 rounded-xl text-sm font-extrabold hover:bg-studio-gold-deep hover:text-white">Upload</button>
         </form>
         <% if (avatar) { %>
-          <form method="post" action="/studio/settings/avatar/delete" onsubmit="return confirm('Remove your avatar?')">
+          <form method="post" action="/studio/settings/avatar/delete" data-confirm="Remove your avatar?">
             <button type="submit" class="text-rose-600 hover:underline text-sm">Remove avatar</button>
           </form>
         <% } %>

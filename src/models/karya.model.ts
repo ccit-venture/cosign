@@ -4,9 +4,35 @@ import type { Database } from "bun:sqlite";
 export type KaryaPart = {
   id: string;
   karya_id: string;
-  kategori: string; // 'head' | 'body' | 'background'
+  kategori: string; // mirrors the slot key (kept for legacy cards)
   media_path: string;
   media_type: string | null;
+  created_at: string;
+  slot_id: string | null;
+  anchor_x: number; // part anchor, fraction of its own width
+  anchor_y: number; // part anchor, fraction of its own height
+  width_ratio: number | null; // part width as a fraction of the canvas width
+  natural_w: number | null;
+  natural_h: number | null;
+  is_default: number; // 0 | 1
+  size_override: number; // 1 = width_ratio wins over the slot width
+  svg_markup: string | null; // vector mode: sanitized <g data-slot data-part>
+};
+
+/** How a karya is composed: raster layers with anchors, or one vector document. */
+export type RenderMode = "canvas" | "vector";
+
+/** One layer of the composition: a z-index, a mount point and a swap policy. */
+export type KaryaSlot = {
+  id: string;
+  karya_id: string;
+  slot_key: string; // slug per karya, e.g. 'head', 'legs'
+  label: string;
+  z_index: number;
+  swappable: number; // 0 | 1
+  anchor_x: number; // mount point, fraction of canvas width
+  anchor_y: number; // mount point, fraction of canvas height
+  size_ratio: number | null; // layer width / canvas width (NULL = part's own width_ratio)
   created_at: string;
 };
 
@@ -174,8 +200,43 @@ export class KaryaModel {
     return this.db
       .query("SELECT k.*, u.username FROM karya k JOIN users u ON u.id = k.user_id WHERE k.id = ?")
       .get(id) as
-      | { id: string; user_id: string; judul: string; deskripsi: string | null; kategori: string | null; tipe: string; username: string }
+      | {
+          id: string;
+          user_id: string;
+          judul: string;
+          deskripsi: string | null;
+          kategori: string | null;
+          tipe: string;
+          view_box: string;
+          render_mode: RenderMode;
+          username: string;
+        }
       | null;
+  }
+
+  /** Canvas/viewBox of a karya (falls back to 3:4). */
+  viewBox(karyaId: string): string {
+    const row = this.db.query("SELECT view_box FROM karya WHERE id = ?").get(karyaId) as
+      | { view_box: string | null }
+      | null;
+    return row?.view_box || "0 0 900 1200";
+  }
+
+  /** How this karya is composed ("canvas" | "vector"). */
+  renderMode(karyaId: string): RenderMode {
+    const row = this.db.query("SELECT render_mode FROM karya WHERE id = ?").get(karyaId) as
+      | { render_mode: string | null }
+      | null;
+    return row?.render_mode === "vector" ? "vector" : "canvas";
+  }
+
+  setRenderMode(karyaId: string, mode: RenderMode) {
+    this.db.query("UPDATE karya SET render_mode = ? WHERE id = ?").run(mode, karyaId);
+  }
+
+  /** Store the canvas ("0 0 W H") a karya's parts are authored against. */
+  setViewBox(karyaId: string, viewBox: string) {
+    this.db.query("UPDATE karya SET view_box = ? WHERE id = ?").run(viewBox, karyaId);
   }
 
   /** Create new karya (no media — parts/assets are added separately), return id. */
@@ -210,13 +271,125 @@ export class KaryaModel {
     this.db.query("DELETE FROM karya WHERE id = ?").run(id);
   }
 
+  // --- slots ---
+
+  /** Slots of one karya, bottom layer first. */
+  slots(karyaId: string): KaryaSlot[] {
+    return this.db
+      .query("SELECT * FROM karya_slots WHERE karya_id = ? ORDER BY z_index ASC, created_at ASC")
+      .all(karyaId) as KaryaSlot[];
+  }
+
+  findSlot(slotId: string): KaryaSlot | null {
+    return this.db.query("SELECT * FROM karya_slots WHERE id = ?").get(slotId) as KaryaSlot | null;
+  }
+
+  findSlotByKey(karyaId: string, slotKey: string): KaryaSlot | null {
+    return this.db
+      .query("SELECT * FROM karya_slots WHERE karya_id = ? AND slot_key = ?")
+      .get(karyaId, slotKey) as KaryaSlot | null;
+  }
+
+  /** Create a slot (layer) on a karya, return its id. */
+  addSlot(data: {
+    karyaId: string;
+    slotKey: string;
+    label: string;
+    zIndex?: number;
+    swappable?: number;
+    anchorX?: number;
+    anchorY?: number;
+  }): string {
+    const id = randomUUID();
+    this.db
+      .query(
+        `INSERT INTO karya_slots (id, karya_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        data.karyaId,
+        data.slotKey,
+        data.label,
+        data.zIndex ?? 0,
+        data.swappable ?? 1,
+        data.anchorX ?? 0.5,
+        data.anchorY ?? 0.5
+      );
+    return id;
+  }
+
+  /** Update slot metadata (label, z-index, swap policy, mount point). */
+  updateSlot(
+    slotId: string,
+    data: {
+      label: string;
+      zIndex: number;
+      swappable: number;
+      anchorX: number;
+      anchorY: number;
+      sizeRatio?: number | null;
+    }
+  ) {
+    this.db
+      .query(
+        "UPDATE karya_slots SET label = ?, z_index = ?, swappable = ?, anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?"
+      )
+      .run(
+        data.label,
+        data.zIndex,
+        data.swappable,
+        data.anchorX,
+        data.anchorY,
+        data.sizeRatio ?? null,
+        slotId
+      );
+  }
+
+  /** Persist a drag/resize from the canvas editor (mount point + layer width). */
+  updateSlotLayout(
+    slotId: string,
+    data: { anchorX: number; anchorY: number; sizeRatio: number | null }
+  ) {
+    this.db
+      .query("UPDATE karya_slots SET anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?")
+      .run(data.anchorX, data.anchorY, data.sizeRatio, slotId);
+  }
+
+  deleteSlot(slotId: string) {
+    this.db.query("DELETE FROM karya_slots WHERE id = ?").run(slotId);
+  }
+
+  /**
+   * Rewrite the layer stack. `idsTopFirst` is back-to-front reversed: the first
+   * id becomes the frontmost layer and the rest go behind it, spaced by 10 so
+   * a manual z-index edit still has room between neighbours.
+   */
+  reorderSlots(karyaId: string, idsTopFirst: string[]) {
+    const setZ = this.db.query(
+      "UPDATE karya_slots SET z_index = ? WHERE id = ? AND karya_id = ?"
+    );
+    this.db.transaction(() => {
+      idsTopFirst.forEach((slotId, index) => {
+        setZ.run((idsTopFirst.length - 1 - index) * 10, slotId, karyaId);
+      });
+    })();
+  }
+
+  /** Parts attached to one slot, newest first. */
+  partsBySlot(slotId: string): KaryaPart[] {
+    return this.db
+      .query("SELECT * FROM karya_parts WHERE slot_id = ? ORDER BY created_at DESC, rowid DESC")
+      .all(slotId) as KaryaPart[];
+  }
+
   // --- parts ---
 
   /** List parts of one karya (latest first per kategori). */
   parts(karyaId: string): KaryaPart[] {
     return this.db
       .query(
-        "SELECT * FROM karya_parts WHERE karya_id = ? ORDER BY kategori, created_at DESC, id DESC"
+        "SELECT * FROM karya_parts WHERE karya_id = ? ORDER BY kategori, created_at DESC, rowid DESC"
       )
       .all(karyaId) as KaryaPart[];
   }
@@ -227,14 +400,81 @@ export class KaryaModel {
     kategori: string;
     mediaPath: string;
     mediaType: string;
+    slotId?: string | null;
+    anchorX?: number;
+    anchorY?: number;
+    widthRatio?: number | null;
+    naturalW?: number | null;
+    naturalH?: number | null;
+    isDefault?: boolean;
+    sizeOverride?: boolean;
+    svgMarkup?: string | null;
   }): string {
     const id = randomUUID();
+    if (data.isDefault) {
+      // Only one default per slot.
+      this.db
+        .query("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?")
+        .run(data.slotId ?? null);
+    }
     this.db
       .query(
-        "INSERT INTO karya_parts (id, karya_id, kategori, media_path, media_type) VALUES (?, ?, ?, ?, ?)"
+        `INSERT INTO karya_parts
+         (id, karya_id, kategori, media_path, media_type, slot_id, anchor_x, anchor_y,
+          width_ratio, natural_w, natural_h, is_default, size_override, svg_markup)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, data.karyaId, data.kategori, data.mediaPath, data.mediaType);
+      .run(
+        id,
+        data.karyaId,
+        data.kategori,
+        data.mediaPath,
+        data.mediaType,
+        data.slotId ?? null,
+        data.anchorX ?? 0.5,
+        data.anchorY ?? 0.5,
+        data.widthRatio ?? null,
+        data.naturalW ?? null,
+        data.naturalH ?? null,
+        data.isDefault ? 1 : 0,
+        data.sizeOverride ? 1 : 0,
+        data.svgMarkup ?? null
+      );
     return id;
+  }
+
+  /** Mark one part as the slot default (clears the flag on its siblings). */
+  setDefaultPart(slotId: string, partId: string) {
+    this.db.transaction(() => {
+      this.db.query("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?").run(slotId);
+      this.db
+        .query("UPDATE karya_parts SET is_default = 1 WHERE id = ? AND slot_id = ?")
+        .run(partId, slotId);
+    })();
+  }
+
+  /**
+   * Re-anchor / rescale one variant without re-uploading it.
+   * `widthRatio: null` clears the per-variant override (the variant follows the
+   * slot width again).
+   */
+  updatePartBox(
+    partId: string,
+    data: {
+      anchorX: number;
+      anchorY: number;
+      widthRatio: number | null;
+      /** Defaults to "override" whenever a width is supplied. */
+      override?: number;
+    }
+  ) {
+    const override = data.override ?? (data.widthRatio === null ? 0 : 1);
+    this.db
+      .query(
+        `UPDATE karya_parts SET anchor_x = ?, anchor_y = ?, width_ratio = ?,
+           size_override = ? WHERE id = ?`
+      )
+      .run(data.anchorX, data.anchorY, data.widthRatio, override ? 1 : 0, partId);
   }
 
   /** Find one part (for delete + file cleanup). */
@@ -329,7 +569,7 @@ export class KaryaModel {
     const placeholders = karyaIds.map(() => "?").join(",");
     const rows = this.db
       .query(
-        `SELECT * FROM karya_parts WHERE karya_id IN (${placeholders}) ORDER BY kategori, created_at DESC, id DESC`
+        `SELECT * FROM karya_parts WHERE karya_id IN (${placeholders}) ORDER BY kategori, created_at DESC, rowid DESC`
       )
       .all(...karyaIds) as KaryaPart[];
     for (const p of rows) (map[p.karya_id] ??= []).push(p);

@@ -1,8 +1,9 @@
-node_modules/
 data/
-uploads/
-.env
 *.db
-*.db-wal
 *.db-shm
+*.db-wal
+demo-assets/
+.env
+node_modules/
 public/style.css
+uploads/

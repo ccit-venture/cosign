@@ -267,13 +267,20 @@ describe("Web — karya (auth)", () => {
     expect(dash).toContain("Missing:");
     expect(dash).not.toContain('action="/studio/publications"'); // no create form here
 
-    // Publications: create form + full list
+    // Publications: the list, with a link to the dedicated create page
     const list = await (await app.request("/studio/publications", { headers: { cookie } })).text();
     expect(list).toContain("Publications");
-    expect(list).toContain('action="/studio/publications"');
+    expect(list).toContain('href="/studio/publications/new"');
     expect(list).toContain("All works");
     expect(list).toContain(`/studio/karya/${karyaId}`);
     expect(list).not.toContain("Continue working");
+    // the create form itself lives on its own page now
+    const newPage = await (await app.request("/studio/publications/new", { headers: { cookie } })).text();
+    expect(newPage).toContain('action="/studio/publications"');
+    expect(newPage).toContain('name="judul"');
+    expect(newPage).toContain('name="kategori"');
+    expect(newPage).toContain('name="deskripsi"');
+    expect(newPage).toContain("Create work");
 
     await app.request(`/studio/karya/${karyaId}/delete`, {
       method: "POST",
@@ -765,10 +772,10 @@ describe("Web — public pages", () => {
     });
     const karyaId = create.headers.get("location")!.split("/").pop()!;
 
-    // stored value is the English slug…
-    const list = await (await app.request("/studio/publications", { headers: { cookie } })).text();
-    expect(list).toContain("photography");
-    expect(list).not.toContain("fotografi");
+    // stored value is the English slug (shown on the work's own page)…
+    const detail = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    expect(detail).toContain('value="photography" selected');
+    expect(detail).not.toContain("fotografi");
 
     // …but the old URLs and query params keep working
     for (const url of ["/?kategori=fotografi", "/?category=photography", "/?kategori=photography"]) {
@@ -830,11 +837,12 @@ describe("Web — public pages", () => {
     expect(res.status).toBe(302);
     const loc = res.headers.get("location")!;
     expect(loc).toMatch(/^\/studio\/karya\/[^/]+$/);
+    const karyaId = loc.split("/").pop()!;
 
-    const list = await (await app.request("/studio/publications", { headers: { cookie } })).text();
-    expect(list).toContain("Sneaky");
-    expect(list).toContain("other");
-    expect(list).not.toContain("hacker");
+    const detail = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    expect(detail).toContain("Sneaky");
+    expect(detail).toContain('value="other" selected');
+    expect(detail).not.toContain("hacker");
   });
 });
 
@@ -1365,5 +1373,69 @@ describe("Web — komentar karya", () => {
 
     const n = (sqlite.query("SELECT COUNT(*) AS n FROM comments WHERE karya_id = ?").get(karyaId) as { n: number }).n;
     expect(n).toBe(0);
+  });
+});
+describe("Web — create work lives on its own page", () => {
+  test("GET /studio/publications/new → form page, requires auth", async () => {
+    const app = createTestApp();
+
+    // guest is redirected to login, not shown a form
+    const guest = await app.request("/studio/publications/new");
+    expect(guest.status).toBe(302);
+    expect(guest.headers.get("location")).toContain("/studio/login");
+
+    const cookie = await registerUser(app);
+    const res = await app.request("/studio/publications/new", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Create a new work");
+    expect(html).toContain('action="/studio/publications"');
+    expect(html).toContain('name="judul"');
+    expect(html).toContain('name="kategori"');
+    expect(html).toContain('name="deskripsi"');
+    expect(html).toContain('name="tipe"');
+    // cancel goes back to the list
+    expect(html).toContain('href="/studio/publications"');
+  });
+
+  test("create → straight to the work's own page", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+
+    const res = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({
+        judul: "Brand New",
+        deskripsi: "made on its own page",
+        kategori: "illustration",
+        tipe: "2d",
+      }).toString(),
+    });
+    expect(res.status).toBe(302);
+    const loc = res.headers.get("location")!;
+    expect(loc).toMatch(/^\/studio\/karya\/[0-9a-f-]+$/);
+
+    const page = await (await app.request(loc, { headers: { cookie } })).text();
+    expect(page).toContain("Brand New");
+    expect(page).toContain("Upload images per category");
+
+    await app.request(`${loc}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("empty title bounces back to the form page, not the list", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+
+    const res = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "   ", deskripsi: "", kategori: "design" }).toString(),
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/studio/publications/new");
   });
 });

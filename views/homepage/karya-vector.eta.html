@@ -1,0 +1,107 @@
+<% layout("/layouts/homepage") %>
+<% it.title = it.karya.judul + " — CoSign" %>
+
+<div class="max-w-4xl mx-auto">
+  <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+    <div>
+      <h1 class="text-2xl font-bold"><%= it.karya.judul %></h1>
+      <p class="text-sm text-slate-500">
+        by <a href="/profil/<%= it.karya.username %>" class="text-indigo-600 hover:underline"><%= it.karya.username %></a>
+        · <span class="bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-xs"><%= it.karya.kategori %></span>
+        · <span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full text-xs font-semibold">vector</span>
+        · <span id="like-count"><%= it.karya.like_count %></span> <%= it.karya.like_count === 1 ? "like" : "likes" %>
+      </p>
+      <% if (it.karya.deskripsi) { %>
+        <p class="mt-2 text-slate-600 text-sm max-w-xl"><%= it.karya.deskripsi %></p>
+      <% } %>
+    </div>
+    <% if (it.user) { %>
+      <form method="post" action="/karya/<%= it.karya.id %>/like">
+        <button type="submit" aria-pressed="<%= it.karya.liked ? 'true' : 'false' %>"
+          class="<%= it.karya.liked ? 'bg-pink-600 text-white hover:bg-pink-700' : 'border border-pink-600 text-pink-600 hover:bg-pink-50' %> px-4 py-2 rounded-lg text-sm font-semibold">
+          <%= it.karya.liked ? "♥ Liked" : "♥ Like" %>
+        </button>
+      </form>
+    <% } else { %>
+      <a href="/studio/login" class="bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-pink-700">♥ Like</a>
+    <% } %>
+  </div>
+
+  <div class="flex items-center justify-between gap-3 mb-2">
+    <p class="text-xs text-slate-400">
+      Vector composition — every layer is one SVG group, so swapping a part needs no new request.
+    </p>
+    <a id="export-svg" download="cosign-composition.svg"
+      class="shrink-0 border border-slate-300 px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-slate-100">Download SVG</a>
+  </div>
+
+  <div class="grid md:grid-cols-[1fr_320px] gap-6">
+    <!-- One inline document draws the whole composition -->
+    <div id="compose-vector"
+      class="relative w-full bg-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md mx-auto [&>svg]:block [&>svg]:w-full [&>svg]:h-auto">
+      <%~ it.svg %>
+    </div>
+
+    <div class="space-y-5">
+      <% it.slots.forEach(function (slotKey) { %>
+        <% const variants = it.variants[slotKey] || []; %>
+        <section class="bg-white border border-slate-200 rounded-xl p-4" data-slot-section="<%= slotKey %>">
+          <h2 class="font-semibold text-sm mb-2"><%= slotKey %></h2>
+          <% if (variants.length === 0) { %>
+            <p class="text-xs text-slate-400">No variants.</p>
+          <% } else { %>
+            <div class="flex flex-wrap gap-2">
+              <% variants.forEach(function (variant) { %>
+                <% const active = (it.chosen[slotKey] || variants[0]) === variant; %>
+                <button type="button" class="vector-pick text-xs font-semibold px-2.5 py-1.5 rounded-lg border truncate max-w-[9rem] <%= active ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50' %>"
+                  data-slot-key="<%= slotKey %>" data-part="<%= variant %>">
+                  <%= variant %>
+                </button>
+              <% }) %>
+            </div>
+          <% } %>
+        </section>
+      <% }) %>
+    </div>
+  </div>
+
+  <section class="mt-10 border-t border-slate-200 pt-6">
+    <h2 class="font-semibold mb-4">Comments (<%= it.comments.length %>)</h2>
+    <% if (it.user) { %>
+      <form method="post" action="/karya/<%= it.karya.id %>/comments" class="mb-6">
+        <textarea name="body" rows="3" required maxlength="1000" placeholder="Write a comment…"
+          class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        <button type="submit" class="mt-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700">Post comment</button>
+      </form>
+    <% } else { %>
+      <p class="text-sm text-slate-500 mb-6">
+        <a href="/studio/login" class="text-indigo-600 hover:underline">Sign in</a> to leave a comment.
+      </p>
+    <% } %>
+    <% if (it.comments.length === 0) { %>
+      <p class="text-sm text-slate-400">No comments yet. Be the first!</p>
+    <% } else { %>
+      <ul class="space-y-4">
+        <% it.comments.forEach(function (cm) { %>
+          <li class="flex gap-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-sm">
+                <a href="/profil/<%= cm.username %>" class="font-semibold text-indigo-600 hover:underline"><%= cm.username %></a>
+                <span class="text-xs text-slate-400 ml-2"><%= cm.created_at %></span>
+              </p>
+              <p class="text-sm text-slate-700 whitespace-pre-line break-words"><%= cm.body %></p>
+            </div>
+            <% if (it.user && (it.user.id === cm.user_id || it.user.id === it.karya.user_id)) { %>
+              <form method="post" action="/karya/<%= it.karya.id %>/comments/<%= cm.id %>/delete" class="shrink-0"
+                data-confirm="Delete this comment?">
+                <button type="submit" class="text-xs text-red-600 hover:underline">Delete</button>
+              </form>
+            <% } %>
+          </li>
+        <% }) %>
+      </ul>
+    <% } %>
+  </section>
+</div>
+
+<script src="/vector-customizer.js"></script>
