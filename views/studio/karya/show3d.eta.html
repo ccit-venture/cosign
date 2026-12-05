@@ -50,7 +50,7 @@
             </div>
           </div>
           <form method="post" action="/studio/karya/<%= it.karya.id %>/3d/<%= a.id %>/delete"
-            onsubmit="return confirm('Delete this asset?')">
+            data-confirm="Delete this asset?">
             <button type="submit" class="text-rose-600 hover:underline text-sm font-semibold"><i class="bx bx-trash"></i> Delete</button>
           </form>
         </li>

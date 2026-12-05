@@ -2,23 +2,30 @@
 <% const k = it.k;
    const parts = k.parts || {};
    const up = function (p) { return "/uploads/" + String(p || "").replace(/^uploads\//, ""); };
-   const empty = k.tipe !== "3d" && !parts.head && !parts.body && !parts.background;
+   const empty = k.tipe !== "3d" && !k.vector && !parts.head && !parts.body && !parts.background;
    const initial = String(k.username || "?").charAt(0).toUpperCase(); %>
 <a href="/karya/<%= k.id %>" class="group block focus:outline-none focus-visible:ring-4 focus-visible:ring-studio-gold/40 rounded-2xl">
   <div class="relative aspect-[4/5] rounded-2xl overflow-hidden bg-white border border-slate-200/80 shadow-sm transition duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:border-studio-gold/60">
     <div class="absolute inset-0 bg-gradient-to-br from-studio-gold-soft to-studio-paper"></div>
 
-    <% if (parts.background) { %>
-      <img src="<%= up(parts.background) %>" alt="" loading="lazy"
-        class="absolute inset-0 w-full h-full object-cover transition duration-500 group-hover:scale-[1.04]" />
-    <% } %>
-    <% if (parts.body) { %>
-      <img src="<%= up(parts.body) %>" alt="" loading="lazy"
-        class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain drop-shadow-sm transition duration-500 group-hover:scale-[1.04]" />
-    <% } %>
-    <% if (parts.head) { %>
-      <img src="<%= up(parts.head) %>" alt="" loading="lazy"
-        class="absolute top-[8%] left-1/2 -translate-x-1/2 w-2/5 object-contain drop-shadow-sm transition duration-500 group-hover:scale-[1.04]" />
+    <% if (k.vector) { %>
+      <% /* vector work: one composed document, scaled to the card */ %>
+      <div class="absolute inset-0 flex items-center justify-center p-2 transition duration-500 group-hover:scale-[1.04] [&>svg]:w-full [&>svg]:h-full [&>svg]:max-h-full">
+        <%~ k.vector %>
+      </div>
+    <% } else { %>
+      <% if (parts.background) { %>
+        <img src="<%= up(parts.background) %>" alt="" loading="lazy"
+          class="absolute inset-0 w-full h-full object-cover transition duration-500 group-hover:scale-[1.04]" />
+      <% } %>
+      <% if (parts.body) { %>
+        <img src="<%= up(parts.body) %>" alt="" loading="lazy"
+          class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain drop-shadow-sm transition duration-500 group-hover:scale-[1.04]" />
+      <% } %>
+      <% if (parts.head) { %>
+        <img src="<%= up(parts.head) %>" alt="" loading="lazy"
+          class="absolute top-[8%] left-1/2 -translate-x-1/2 w-2/5 object-contain drop-shadow-sm transition duration-500 group-hover:scale-[1.04]" />
+      <% } %>
     <% } %>
 
     <% if (k.tipe === "3d") { %>

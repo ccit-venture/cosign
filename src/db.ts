@@ -80,6 +80,23 @@ export function migrate(db: Database) {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    -- Anchor composition: per-karya slots (layer + mount point).
+    -- A part is placed so that its own anchor lands on the slot's anchor.
+    CREATE TABLE IF NOT EXISTS karya_slots (
+      id TEXT PRIMARY KEY,
+      karya_id TEXT NOT NULL,
+      slot_key TEXT NOT NULL,                  -- slug per karya, e.g. 'head', 'legs'
+      label TEXT NOT NULL,
+      z_index INTEGER NOT NULL DEFAULT 0,
+      swappable INTEGER NOT NULL DEFAULT 1,    -- 0 = visitors cannot swap it
+      anchor_x REAL NOT NULL DEFAULT 0.5,      -- mount point, fraction of canvas
+      anchor_y REAL NOT NULL DEFAULT 0.5,
+      size_ratio REAL,                         -- layer width / canvas width (NULL = part's own)
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_karya_slots_key ON karya_slots(karya_id, slot_key);
+    CREATE INDEX IF NOT EXISTS idx_karya_slots_z ON karya_slots(karya_id, z_index);
+
     CREATE TABLE IF NOT EXISTS likes (
       karya_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
@@ -145,8 +162,38 @@ export function migrate(db: Database) {
     ["takedown_reason", "ALTER TABLE karya ADD COLUMN takedown_reason TEXT;"],
     ["takedown_by", "ALTER TABLE karya ADD COLUMN takedown_by TEXT;"],
     ["takedown_at", "ALTER TABLE karya ADD COLUMN takedown_at TEXT;"],
+    ["view_box", "ALTER TABLE karya ADD COLUMN view_box TEXT NOT NULL DEFAULT '0 0 900 1200';"],
+    [
+      "render_mode",
+      "ALTER TABLE karya ADD COLUMN render_mode TEXT NOT NULL DEFAULT 'canvas';",
+    ],
   ] as const) {
     if (!karyaStatusCols.some((c) => c.name === name)) db.exec(ddl);
+  }
+
+  // --- anchor composition columns (idempotent) ---
+  const slotCols = db.query("PRAGMA table_info(karya_slots)").all() as { name: string }[];
+  if (!slotCols.some((c) => c.name === "size_ratio")) {
+    // Layer width as a fraction of the canvas width (NULL = use the part's own).
+    db.exec("ALTER TABLE karya_slots ADD COLUMN size_ratio REAL;");
+  }
+
+  const partCols = db.query("PRAGMA table_info(karya_parts)").all() as { name: string }[];
+  for (const [name, ddl] of [
+    ["slot_id", "ALTER TABLE karya_parts ADD COLUMN slot_id TEXT;"],
+    ["anchor_x", "ALTER TABLE karya_parts ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0.5;"],
+    ["anchor_y", "ALTER TABLE karya_parts ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0.5;"],
+    ["width_ratio", "ALTER TABLE karya_parts ADD COLUMN width_ratio REAL;"],
+    ["natural_w", "ALTER TABLE karya_parts ADD COLUMN natural_w INTEGER;"],
+    ["natural_h", "ALTER TABLE karya_parts ADD COLUMN natural_h INTEGER;"],
+    ["is_default", "ALTER TABLE karya_parts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"],
+    // 1 = this variant fixes its own width instead of following the slot width.
+    ["size_override", "ALTER TABLE karya_parts ADD COLUMN size_override INTEGER NOT NULL DEFAULT 0;"],
+    // Vector mode: the sanitized <g data-slot data-part> markup lives in the DB,
+    // so the public page can serve one master document in a single request.
+    ["svg_markup", "ALTER TABLE karya_parts ADD COLUMN svg_markup TEXT;"],
+  ] as const) {
+    if (!partCols.some((c) => c.name === name)) db.exec(ddl);
   }
 
   // Migrate old karya schema (media_path/media_type columns on karya) → karya_parts.
@@ -184,5 +231,97 @@ export function migrate(db: Database) {
     for (const [from, to] of Object.entries(KATEGORI_RENAMES)) setKarya.run(to, from);
     const setPart = db.query("UPDATE karya_parts SET kategori = ? WHERE kategori = ?");
     for (const [from, to] of Object.entries(PART_RENAMES)) setPart.run(to, from);
+  })();
+
+  // Slugs may have just been renamed — repair any legacy-derived slots.
+  backfillSlots(db);
+}
+
+/**
+ * Legacy layout presets. Before anchors, the views hardcoded these boxes:
+ *   background → cover the canvas
+ *   body       → w-3/5, bottom centred
+ *   head       → w-2/5, top centred
+ * Keeping them here makes the migration reproduce the old look exactly.
+ */
+const LEGACY_PRESET: Record<
+  string,
+  {
+    label: string;
+    z: number;
+    slotAnchor: [number, number];
+    partAnchor: [number, number];
+    widthRatio: number;
+  }
+> = {
+  background: { label: "Background", z: 0, slotAnchor: [0.5, 0.5], partAnchor: [0.5, 0.5], widthRatio: 1 },
+  body: { label: "Body", z: 20, slotAnchor: [0.5, 1], partAnchor: [0.5, 1], widthRatio: 0.6 },
+  head: { label: "Head", z: 30, slotAnchor: [0.5, 0], partAnchor: [0.5, 0], widthRatio: 0.4 },
+};
+const FALLBACK_PRESET = {
+  label: "Layer",
+  z: 10,
+  slotAnchor: [0.5, 0.5] as [number, number],
+  partAnchor: [0.5, 0.5] as [number, number],
+  widthRatio: 0.5,
+};
+
+/**
+ * Give every legacy part a slot + anchor box, without touching rows that
+ * already have one. Safe to run repeatedly (only `slot_id IS NULL` rows move).
+ */
+function backfillSlots(db: Database) {
+  const rows = db
+    .query(
+      `SELECT id, karya_id, kategori FROM karya_parts
+       WHERE slot_id IS NULL ORDER BY karya_id, kategori, created_at DESC, rowid DESC`
+    )
+    .all() as { id: string; karya_id: string; kategori: string }[];
+  if (rows.length === 0) return;
+
+  const findSlot = db.query("SELECT id FROM karya_slots WHERE karya_id = ? AND slot_key = ?");
+  const insertSlot = db.query(
+    `INSERT INTO karya_slots (id, karya_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+  );
+  const assignPart = db.query(
+    "UPDATE karya_parts SET slot_id = ?, anchor_x = ?, anchor_y = ?, width_ratio = ?, is_default = ? WHERE id = ?"
+  );
+
+  db.transaction(() => {
+    const seenSlot = new Map<string, string>();
+    const seenDefault = new Set<string>();
+    for (const row of rows) {
+      const preset = LEGACY_PRESET[row.kategori] ?? FALLBACK_PRESET;
+      const slotKey = `${row.karya_id}|${row.kategori}`;
+      let slotId =
+        seenSlot.get(slotKey) ??
+        ((findSlot.get(row.karya_id, row.kategori) as { id: string } | null)?.id ?? null);
+      if (!slotId) {
+        slotId = crypto.randomUUID();
+        insertSlot.run(
+          slotId,
+          row.karya_id,
+          row.kategori,
+          preset.label,
+          preset.z,
+          preset.slotAnchor[0],
+          preset.slotAnchor[1]
+        );
+      }
+      seenSlot.set(slotKey, slotId);
+
+      // Rows are newest-first, so the first row per slot becomes the default.
+      const isDefault = seenDefault.has(slotKey) ? 0 : 1;
+      seenDefault.add(slotKey);
+      assignPart.run(
+        slotId,
+        preset.partAnchor[0],
+        preset.partAnchor[1],
+        preset.widthRatio,
+        isDefault,
+        row.id
+      );
+    }
   })();
 }

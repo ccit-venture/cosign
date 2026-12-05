@@ -43,6 +43,16 @@ export function view(
   );
 }
 
+/**
+ * Render a view *fragment* (no layout) — used by HTMX partial responses.
+ *
+ * Keeps the project rule intact: mutations still go through form POST and the
+ * server still answers with HTML. Nothing here is JSON.
+ */
+export function renderFragment(template: string, data: Record<string, unknown> = {}) {
+  return eta.render(template, data);
+}
+
 /** Redirect (PRG — Post/Redirect/Get). */
 export function redirect(c: Context, to: string, status: 301 | 302 = 302) {
   return c.redirect(to, status);

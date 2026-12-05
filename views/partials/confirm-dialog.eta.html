@@ -1,0 +1,28 @@
+<% /* Standard confirmation dialog. Included by the layouts so every page can use
+      it. Open it with window.cosignConfirm(message, label) — or just add
+      `data-confirm="question"` to a plain <form>, or `hx-confirm` to an HTMX
+      form (intercepted so the native browser popup never shows). */ %>
+<dialog id="confirm-dialog"
+  class="m-auto w-[min(92vw,26rem)] rounded-2xl border border-slate-200 p-0 shadow-2xl backdrop:bg-studio-navy/40 backdrop:backdrop-blur-sm">
+  <form method="dialog" class="p-5">
+    <div class="flex items-start gap-3">
+      <span class="w-9 h-9 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+        <i class="bx bx-error-circle text-lg"></i>
+      </span>
+      <div class="min-w-0">
+        <h2 class="font-bold text-studio-navy">Are you sure?</h2>
+        <p id="confirm-message" class="text-sm text-slate-600 mt-1 leading-relaxed"></p>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-5">
+      <button value="cancel" autofocus
+        class="border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold text-studio-navy hover:bg-slate-100">
+        Cancel
+      </button>
+      <button value="confirm" id="confirm-ok"
+        class="bg-rose-600 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold hover:bg-rose-700">
+        Delete
+      </button>
+    </div>
+  </form>
+</dialog>

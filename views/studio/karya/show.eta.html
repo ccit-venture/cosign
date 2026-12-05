@@ -11,10 +11,16 @@
       · Upload images per category — the preview mirrors exactly what visitors see.
     </p>
   </div>
-  <a href="/karya/<%= it.karya.id %>" target="_blank" rel="noopener"
-    class="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-4 py-2 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-100 shrink-0">
-    <i class="bx bx-show"></i> View public page
-  </a>
+  <div class="flex items-center gap-2 shrink-0">
+    <a href="/studio/karya/<%= it.karya.id %>/slots"
+      class="inline-flex items-center gap-1.5 bg-studio-gold text-studio-navy px-4 py-2 rounded-xl text-sm font-extrabold hover:bg-studio-gold-deep hover:text-white">
+      <i class="bx bx-layer-plus"></i> Slot builder (<%= it.slotCount %>)
+    </a>
+    <a href="/karya/<%= it.karya.id %>" target="_blank" rel="noopener"
+      class="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-4 py-2 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-100 shrink-0">
+      <i class="bx bx-show"></i> View public page
+    </a>
+  </div>
 </div>
 
 <div class="bg-studio-gold-soft border border-studio-gold/40 rounded-2xl px-4 py-3 mb-6 flex items-start gap-2 text-sm">
@@ -27,15 +33,17 @@
 <div class="grid lg:grid-cols-[1fr_360px] gap-5 items-start">
   <!-- Live preview -->
   <div class="lg:sticky lg:top-4">
-    <div id="compose" class="checkerboard relative w-full aspect-[3/4] border border-slate-200 rounded-2xl overflow-hidden max-w-md mx-auto">
-      <img data-layer="background" src="<%= it.karya.parts && it.karya.parts.background ? up(it.karya.parts.background) : '' %>" alt=""
-        class="absolute inset-0 w-full h-full object-cover <%= it.karya.parts && it.karya.parts.background ? '' : 'hidden' %>" />
-      <img data-layer="body" src="<%= it.karya.parts && it.karya.parts.body ? up(it.karya.parts.body) : '' %>" alt=""
-        class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain <%= it.karya.parts && it.karya.parts.body ? '' : 'hidden' %>" />
-      <img data-layer="head" src="<%= it.karya.parts && it.karya.parts.head ? up(it.karya.parts.head) : '' %>" alt=""
-        class="absolute top-4 left-1/2 -translate-x-1/2 w-2/5 object-contain <%= it.karya.parts && it.karya.parts.head ? '' : 'hidden' %>" />
+    <div id="compose" data-canvas-w="<%= it.canvas.w %>" data-canvas-h="<%= it.canvas.h %>"
+      class="checkerboard relative w-full border border-slate-200 rounded-2xl overflow-hidden max-w-md mx-auto"
+      style="aspect-ratio: <%= it.canvas.w %> / <%= it.canvas.h %>">
+      <% it.layers.forEach(function (l) { %>
+        <img data-layer="<%= l.slot.slot_key %>" data-slot="<%= l.slot.slot_key %>"
+          src="/uploads/<%= l.part.media_path.replace(/^uploads\//, '') %>"
+          alt="<%= l.slot.label %>" class="absolute object-contain"
+          style="left: <%= l.box.left %>; top: <%= l.box.top %>; width: <%= l.box.width %>; height: <%= l.box.height %>; z-index: <%= l.slot.z_index %>;" />
+      <% }) %>
     </div>
-    <p class="text-center text-xs text-slate-400 mt-2"><i class="bx bx-check-shield"></i> Live mirror of the public customizer</p>
+    <p class="text-center text-xs text-slate-400 mt-2"><i class="bx bx-check-shield"></i> Anchored layout — same numbers as the public page</p>
   </div>
 
   <!-- Trays -->
@@ -73,7 +81,7 @@
                     class="w-full aspect-[3/4] object-cover rounded-xl border border-slate-200 hover:border-studio-gold" />
                 </button>
                 <form method="post" action="/studio/karya/<%= it.karya.id %>/parts/<%= p.id %>/delete"
-                  class="absolute -top-2 -right-2" onsubmit="return confirm('Delete this part?')">
+                  class="absolute -top-2 -right-2" data-confirm="Delete this part?">
                   <button type="submit" title="Delete part"
                     class="bg-rose-600 text-white rounded-full w-6 h-6 text-xs leading-none shadow hover:bg-rose-700">×</button>
                 </form>
@@ -115,7 +123,7 @@
     <!-- Danger zone -->
     <div class="bg-white border border-rose-200 rounded-2xl p-4">
       <form method="post" action="/studio/karya/<%= it.karya.id %>/delete"
-        onsubmit="return confirm('Delete this work? All parts will be removed.')">
+        data-confirm="Delete this work? All parts will be removed.">
         <button type="submit" class="text-sm font-semibold text-rose-600 hover:underline"><i class="bx bx-trash"></i> Delete this work</button>
       </form>
     </div>
@@ -127,14 +135,11 @@
 (function () {
   const compose = document.getElementById("compose");
   if (!compose) return;
-  const layers = {
-    head: compose.querySelector('[data-layer="head"]'),
-    body: compose.querySelector('[data-layer="body"]'),
-    background: compose.querySelector('[data-layer="background"]'),
-  };
+  const slotOf = (el) => el.getAttribute("data-slot") || el.getAttribute("data-kategori");
   document.querySelectorAll(".preview-pick").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      const layer = layers[btn.getAttribute("data-kategori")];
+      const slot = slotOf(btn);
+      const layer = slot && compose.querySelector('[data-layer="' + slot + '"]');
       const src = btn.getAttribute("data-src");
       if (!layer || !src) return;
       layer.src = src;

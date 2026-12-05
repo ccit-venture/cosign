@@ -52,13 +52,14 @@
         </form>
       <% } else { %>
         <p class="text-sm text-slate-500 mb-3">Suspending signs the user out everywhere and hides their works from the public site. Reversible.</p>
-        <form method="post" action="/admin/users/<%= u.id %>/suspend" class="space-y-2">
+        <form method="post" action="/admin/users/<%= u.id %>/suspend" class="space-y-2"
+          data-confirm="Suspend this account?">
           <label for="reason" class="block text-sm font-medium">Reason (shown in the log)</label>
           <textarea id="reason" name="reason" rows="2" required maxlength="500"
             placeholder="e.g. Harassment in comments"
             class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"></textarea>
           <button type="submit" class="inline-flex items-center gap-1.5 bg-red-600 text-white px-4 py-2 rounded-xl text-sm font-bold hover:bg-red-700"
-            onclick="return confirm('Suspend this account?')">
+            >
             <i class="bx bx-user-x"></i> Suspend account
           </button>
         </form>

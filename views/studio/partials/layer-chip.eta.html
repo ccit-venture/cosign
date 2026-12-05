@@ -1,0 +1,15 @@
+<% /* One chip in the front/back strip (server render only — new chips are
+      cloned client-side from #layer-chip-template). Data: it.g = { slot }. */ %>
+<% const g = it.g; %>
+<li id="layer-chip-<%= g.slot.id %>" draggable="true" data-slot-id="<%= g.slot.id %>"
+  class="inline-flex items-center gap-1 shrink-0 border border-slate-200 rounded-full pl-2.5 pr-1 py-1 bg-white hover:border-studio-gold cursor-grab active:cursor-grabbing">
+  <span class="text-xs font-bold text-studio-navy whitespace-nowrap"><%= g.slot.label %></span>
+  <button type="button" class="layer-up text-slate-300 hover:text-studio-navy disabled:opacity-20 px-0.5"
+    data-dir="up" title="Move forward">
+    <i class="bx bx-chevron-left text-sm"></i>
+  </button>
+  <button type="button" class="layer-down text-slate-300 hover:text-studio-navy disabled:opacity-20 px-0.5"
+    data-dir="down" title="Move backward">
+    <i class="bx bx-chevron-right text-sm"></i>
+  </button>
+</li>

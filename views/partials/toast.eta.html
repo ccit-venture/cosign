@@ -1,0 +1,10 @@
+<% /* Standard toast (bottom-centre). Included by the layouts; use
+      window.cosignToast("message") or send the HX-Trigger event `cosign:saved`
+      (see public/toast.js). */ %>
+<div id="toast-host" aria-live="polite" class="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
+  <div id="toast"
+    class="pointer-events-auto hidden items-center gap-2 rounded-full bg-studio-navy px-4 py-2 text-sm font-semibold text-white shadow-lg">
+    <i id="toast-icon" class="bx bx-check-circle text-base text-studio-gold"></i>
+    <span id="toast-message"></span>
+  </div>
+</div>
