@@ -260,13 +260,22 @@ export function buildMasterSvg(viewBox: string, components: SvgComponent[]): str
  * composition and swapping a part is a pure client-side attribute flip.
  */
 export function selectVariants(masterSvg: string, chosen: Record<string, string>): string {
+  // First variant per slot is the default when the caller did not pick one.
+  // (Without this, "no choice" meant "show every variant at once".)
+  const firstOf = new Map<string, string>();
+  for (const match of masterSvg.matchAll(/<g\b[^>]*>/g)) {
+    const slot = match[0].match(/data-slot="([^"]+)"/)?.[1];
+    const part = match[0].match(/data-part="([^"]+)"/)?.[1];
+    if (slot && part && !firstOf.has(slot)) firstOf.set(slot, part);
+  }
+
   return masterSvg.replace(/<g\b[^>]*>/g, (tag) => {
     const slot = tag.match(/data-slot="([^"]+)"/)?.[1];
     const part = tag.match(/data-part="([^"]+)"/)?.[1];
     if (!slot || !part) return tag;
 
-    const wanted = chosen[slot];
-    const visible = !wanted || wanted === part;
+    const wanted = chosen[slot] ?? firstOf.get(slot);
+    const visible = wanted === part;
     // Rebuild the tag without touching anything else, so repeated calls (server
     // render + a later swap) converge on the same markup.
     const withoutDisplay = tag.replace(/\s*display="none"/g, "");

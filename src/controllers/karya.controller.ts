@@ -266,6 +266,11 @@ export function karyaAdminController(db: Db) {
     });
   });
 
+  // GET /studio/publications/vector-guide — export standard for the design team
+  app.get("/publications/vector-guide", requireAuth(db), (c) => {
+    return view(c, "studio/vector-guide", {});
+  });
+
   // GET /studio/publications/new — dedicated page for creating a work
   app.get("/publications/new", requireAuth(db), (c) => {
     return view(c, "studio/karya/new", { kategoriList: KATEGORI_LIST });

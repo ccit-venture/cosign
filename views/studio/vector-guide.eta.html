@@ -1,0 +1,166 @@
+<% layout("/layouts/studio") %>
+<% it.title = "Vector guide — CoSign Studio"; it.active = "publications"; %>
+
+<div class="max-w-3xl">
+  <div class="mb-6">
+    <a href="/studio/publications" class="text-xs font-semibold text-slate-500 hover:text-studio-navy">
+      <i class="bx bx-arrow-back"></i> Publications
+    </a>
+    <h1 class="text-2xl font-extrabold tracking-tight text-studio-navy mt-1">Vector layers — how to export</h1>
+    <p class="text-sm text-slate-500 mt-1">
+      Vector works are composed from <strong>one SVG file per layer</strong>. Every layer is drawn
+      on the same artboard, at its final position — the platform stacks them, it does not move them.
+    </p>
+  </div>
+
+  <!-- The 6 steps -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 mb-5">
+    <h2 class="font-extrabold text-studio-navy flex items-center gap-2 mb-4">
+      <i class="bx bx-list-ol text-xl text-studio-gold-deep"></i> The standard, in six steps
+    </h2>
+    <ol class="space-y-4 text-sm">
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">1</span>
+        <div>
+          <p class="font-bold text-studio-navy">One artboard for everything</p>
+          <p class="text-slate-600">
+            Pick a canvas, e.g. <span class="font-mono text-xs bg-slate-100 px-1 rounded">400 × 500</span>
+            (or 1080 × 1350 for portrait). Use the <em>same</em> artboard for every layer.
+            Set the same numbers in the work's canvas so the platform matches it.
+          </p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">2</span>
+        <div>
+          <p class="font-bold text-studio-navy">Draw each layer at its final position</p>
+          <p class="text-slate-600">
+            Head where the head goes, legs where the legs go. <strong>Do not</strong> draw each part in
+            the corner and expect the platform to arrange it — it will not.
+            This is the single most important rule.
+          </p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">3</span>
+        <div>
+          <p class="font-bold text-studio-navy">One layer = one file</p>
+          <p class="text-slate-600">
+            Export the layer, not the whole artboard:
+            Illustrator <span class="font-mono text-xs bg-slate-100 px-1 rounded">File → Save As → SVG</span>,
+            Corel <span class="font-mono text-xs bg-slate-100 px-1 rounded">File → Export → SVG</span>.
+            Keep it as <em>vectors</em> — no embedded raster images.
+          </p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">4</span>
+        <div>
+          <p class="font-bold text-studio-navy">Name the file: layer, then variant</p>
+          <div class="mt-2 space-y-1 font-mono text-xs text-slate-700">
+            <p><span class="bg-slate-100 px-1.5 py-0.5 rounded">head.svg</span> → layer <em>head</em>, first variant</p>
+            <p><span class="bg-slate-100 px-1.5 py-0.5 rounded">head.gold.svg</span> → variant <em>gold</em> of layer <em>head</em></p>
+            <p><span class="bg-slate-100 px-1.5 py-0.5 rounded">head.square.svg</span> → another variant of the same layer</p>
+          </div>
+          <p class="text-slate-500 mt-1">Same layer name = visitors can swap between them on the public page.</p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">5</span>
+        <div>
+          <p class="font-bold text-studio-navy">Number prefix = stacking order</p>
+          <div class="mt-2 space-y-1 font-mono text-xs text-slate-700">
+            <p>01-background · 02-legs · 03-body · 04-head · 05-hair · 06-glasses</p>
+          </div>
+          <p class="text-slate-500 mt-1">
+            Lower number = further back. Without it the order would be alphabetical, and the head
+            would end up behind the body.
+          </p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="w-6 h-6 shrink-0 rounded-full bg-studio-navy text-white text-xs font-bold flex items-center justify-center">6</span>
+        <div>
+          <p class="font-bold text-studio-navy">Upload all files at once</p>
+          <p class="text-slate-600">
+            In the work's page, switch to <strong>vector mode</strong> and use
+            <strong>Add SVG layers</strong>. Pick every file — the platform creates the layers and
+            the variant tray for you.
+          </p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Example structure -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 mb-5">
+    <h2 class="font-extrabold text-studio-navy flex items-center gap-2 mb-3">
+      <i class="bx bx-folder text-xl text-studio-gold-deep"></i> A complete example
+    </h2>
+    <pre class="bg-slate-900 text-slate-100 text-xs rounded-xl p-4 overflow-x-auto leading-relaxed">artboard 400 × 500 — 6 layers, 13 files
+
+01-background.svg          screen background
+01-background.blue.svg       └ second background
+
+02-legs.svg                legs
+02-legs.orange.svg           └ orange legs
+
+03-body.svg                body (locked so visitors cannot change it)
+
+04-head.svg                head
+04-head.gold.svg             └ gold skin
+04-head.square.svg           └ square head
+
+05-hair.svg                hair
+05-hair.long.svg             └ long hair
+05-hair.gold.svg             └ gold hair
+
+06-glasses.svg             no glasses
+06-glasses.round.svg         └ round glasses</pre>
+    <p class="text-xs text-slate-500 mt-3">
+      Result: visitors get a tray for background, legs, head, hair and glasses — and the body stays
+      exactly as drawn.
+    </p>
+  </section>
+
+  <!-- Common mistakes -->
+  <section class="bg-white border border-rose-200 rounded-2xl p-5 sm:p-6 mb-5">
+    <h2 class="font-extrabold text-studio-navy flex items-center gap-2 mb-3">
+      <i class="bx bx-error-circle text-xl text-rose-500"></i> What gets rejected (and why)
+    </h2>
+    <ul class="space-y-2 text-sm text-slate-700">
+      <li class="flex gap-2"><i class="bx bx-x text-rose-500 mt-0.5"></i>
+        <span><strong>Different viewBox per file</strong> — the layer was exported from another artboard.
+        Re-export from the same 400 × 500 artboard.</span></li>
+      <li class="flex gap-2"><i class="bx bx-x text-rose-500 mt-0.5"></i>
+        <span><strong>Flat PNG/JPG</strong> — vector layers must stay vectors. No
+        <span class="font-mono text-xs">image</span> tags, no "flatten image" step.</span></li>
+      <li class="flex gap-2"><i class="bx bx-x text-rose-500 mt-0.5"></i>
+        <span><strong>Inline CSS / &lt;style&gt;</strong> — export with presentation attributes
+        (Illustrator: "Style: Presentation attributes").</span></li>
+      <li class="flex gap-2"><i class="bx bx-x text-rose-500 mt-0.5"></i>
+        <span><strong>Scripts, filters, external links</strong> — removed for safety, always.</span></li>
+      <li class="flex gap-2"><i class="bx bx-x text-rose-500 mt-0.5"></i>
+        <span><strong>A part drawn in the corner</strong> — nothing will move it into place.
+        Draw it where it belongs.</span></li>
+    </ul>
+  </section>
+
+  <!-- Sample pack -->
+  <section class="bg-studio-gold-soft border border-studio-gold/40 rounded-2xl p-5 sm:p-6">
+    <h2 class="font-extrabold text-studio-navy flex items-center gap-2 mb-2">
+      <i class="bx bx-package text-xl text-studio-gold-deep"></i> Try it with the sample pack
+    </h2>
+    <p class="text-sm text-studio-navy mb-3">
+      13 ready-made SVG files that follow the standard above. Upload them into a new work to see
+      how layer, variant and order behave.
+    </p>
+    <pre class="bg-white/70 border border-studio-gold/30 rounded-xl p-3 text-xs text-studio-navy overflow-x-auto">bun run seed:vector                      # writes demo-assets/vector/
+bun run seed:vector &lt;username&gt; --fill     # also creates the work "Vector Sample"
+bun run seed:anchor &lt;username&gt;            # the raster (canvas) equivalent</pre>
+    <p class="text-xs text-studio-navy/70 mt-2">
+      The files live in <span class="font-mono">demo-assets/</span>, which is not committed —
+      they are a reference, not production content.
+    </p>
+  </section>
+</div>

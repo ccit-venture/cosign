@@ -197,6 +197,13 @@ dibersihkan (hapus karya/part = file ikut terhapus).
 
 ## Hal yang Sering Salah
 
+- **Mode vector (layer SVG)** — panduan untuk tim desain ada di
+  `/studio/publications/vector-guide` (`views/studio/vector-guide.eta.html`).
+  Standarnya: satu artboard, tiap layer digambar di posisi final, satu file per
+  layer, nama `layer.varian.svg`, prefix angka = urutan tumpukan. Sanitasi
+  `src/svg.ts` (allowlist) wajib dilalui sebelum file disimpan — jangan menulis
+  SVG mentah ke `uploads/`.
+
 - **Menambahkan JSON API / fetch ke endpoint JSON** — project ini form POST
   (PRG). HTMX boleh, tapi responsnya HTML fragmen (lihat "Form & Request").
 - **`layout`/`include` tanpa prefix `/`** — template gagal ditemukan.

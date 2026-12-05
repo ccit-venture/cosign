@@ -145,7 +145,19 @@ describe("Blush-style composition", () => {
 
     // no choice → the first variant of each slot is the default
     const plain = selectVariants(master, {});
-    expect(plain).not.toContain('display="none"');
+    expect(plain).toMatch(/data-part="a"/);
+    expect(plain).not.toMatch(/data-part="a"[^>]*display="none"/);
+    expect(plain).toMatch(/data-part="b"[^>]*display="none"/);
+  });
+
+  test("everything except the default is hidden when nothing is chosen", () => {
+    const master = buildMasterSvg("0 0 10 10", [
+      { slot: "head", part: "a", markup: `<g data-slot="head" data-part="a"><rect width="1" height="1"/></g>` },
+      { slot: "head", part: "b", markup: `<g data-slot="head" data-part="b"><rect width="2" height="2"/></g>` },
+      { slot: "head", part: "c", markup: `<g data-slot="head" data-part="c"><rect width="3" height="3"/></g>` },
+    ]);
+    const html = selectVariants(master, {});
+    expect(html.match(/display="none"/g)?.length).toBe(2);
   });
 
   test("selectVariants is idempotent (already-hidden stays hidden)", () => {
@@ -406,5 +418,42 @@ describe("Web — stacking order from file names", () => {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
+  });
+});
+
+describe("Web — vector guide page", () => {
+  test("explains the export standard and needs auth", async () => {
+    const app = createTestApp();
+
+    const guest = await app.request("/studio/publications/vector-guide");
+    expect(guest.status).toBe(302);
+    expect(guest.headers.get("location")).toContain("/studio/login");
+
+    const cookie = await registerUser(app);
+    const res = await app.request("/studio/publications/vector-guide", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    // the six rules
+    expect(html).toContain("One artboard for everything");
+    expect(html).toContain("Draw each layer at its final position");
+    expect(html).toContain("One layer = one file");
+    expect(html).toContain("Number prefix = stacking order");
+    // naming convention shown with a real example
+    expect(html).toContain("head.svg");
+    expect(html).toContain("head.gold.svg");
+    expect(html).toContain("01-background");
+    // failure modes
+    expect(html).toContain("What gets rejected");
+    expect(html).toContain("Different viewBox per file");
+    // sample pack command
+    expect(html).toContain("bun run seed:vector");
+  });
+
+  test("publications links to it", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const html = await (await app.request("/studio/publications", { headers: { cookie } })).text();
+    expect(html).toContain('href="/studio/publications/vector-guide"');
   });
 });
