@@ -158,9 +158,8 @@ Panduan ekspor layer SVG untuk tim desain ada di `/studio/publications/vector-gu
 (6 aturan: satu artboard, gambar di posisi final, satu file per layer, nama
 `layer.varian.svg`, prefix angka = urutan tumpukan, upload sekaligus).
 **Sampel 13 file bisa diunduh langsung dari halaman itu** (tombol "Download the
-sample pack") — tim desain tidak perlu terminal. Untuk maintainer tersedia
-`bun run seed:vector` (tulis `demo-assets/vector/`) atau
-`bun run seed:vector <username> --fill` (sekaligus buat karya "Vector Sample").
+sample pack") — tim desain tidak perlu terminal. Perintah CLI untuk maintainer
+ada di bagian [Maintainer (CLI)](#maintainer-cli).
 
 Karya punya dua **mode render**: `canvas` (part PNG dengan anchor — drag &
 resize di builder) dan `vector` (satu file SVG per layer, digabung jadi satu
@@ -201,6 +200,28 @@ tidak menyentuh `data/app.db`. Cakupan saat ini:
 
 CI otomatis menjalankan `bun test` + `bun run build:css` di setiap push/PR ke
 `master`.
+
+---
+
+## Maintainer (CLI)
+
+Perintah di bawah **tidak dibutuhkan tim desain** — mereka mengunduh sampel
+lewat tombol di `/studio/publications/vector-guide`. Bagian ini untuk
+maintainer yang mengerjakan repo secara lokal.
+
+```bash
+bun run seed:vector                     # tulis 13 file sampel ke demo-assets/vector/
+bun run seed:vector <username> --fill   # sekaligus buat karya "Vector Sample" untuk <username>
+bun run seed:anchor <username>          # padanan raster (canvas) dari sampel yang sama
+```
+
+Sumber tunggal sampel adalah `src/vector-sample-pack.ts`. Baik seeder maupun
+tombol unduh (`/studio/publications/vector-guide/pack.zip`, dibuat oleh
+`src/zip.ts`) membaca dari file itu, jadi keduanya tidak mungkin berbeda isi.
+Menambah varian sampel = cukup edit satu file tersebut.
+
+`demo-assets/` **tidak di-commit** (ada di `.gitignore`) — isinya berkas
+referensi, bukan konten produksi.
 
 ---
 

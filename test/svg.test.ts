@@ -451,8 +451,8 @@ describe("Web — vector guide page", () => {
     // failure modes
     expect(html).toContain("What gets rejected");
     expect(html).toContain("Different viewBox per file");
-    // sample pack command
-    expect(html).toContain("bun run seed:vector");
+    // the sample pack is a download, not a terminal command
+    expect(html).toContain("/studio/publications/vector-guide/pack.zip");
   });
 
   test("publications links to it", async () => {
@@ -518,7 +518,7 @@ describe("Web — sample pack download (no terminal needed)", () => {
     }
   });
 
-  test("the guide links the download, not a terminal command as the main path", async () => {
+  test("the guide offers only the download, no terminal commands", async () => {
     const app = createTestApp();
     const cookie = await registerUser(app);
     const html = await (
@@ -526,8 +526,9 @@ describe("Web — sample pack download (no terminal needed)", () => {
     ).text();
     expect(html).toContain('href="/studio/publications/vector-guide/pack.zip"');
     expect(html).toContain("Download the sample pack");
-    // the CLI hint is still there, but tucked away
-    expect(html).toContain("Untuk maintainer");
+    // the page is for designers: no terminal commands anywhere on it
+    expect(html).not.toContain("bun run seed");
+    expect(html).not.toContain("maintainer");
   });
 });
 
@@ -576,5 +577,17 @@ describe("Web — vector works on cards", () => {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
+  });
+});
+
+describe("Docs — maintainer commands live in the README, not the UI", () => {
+  test("README documents the CLI seeder and the single source of the pack", async () => {
+    const readme = await Bun.file(new URL("../README.md", import.meta.url)).text();
+    expect(readme).toContain("## Maintainer (CLI)");
+    expect(readme).toContain("bun run seed:vector");
+    expect(readme).toContain("bun run seed:anchor");
+    expect(readme).toContain("src/vector-sample-pack.ts");
+    // and it says out loud that designers do not need a terminal
+    expect(readme).toMatch(/tidak dibutuhkan tim desain/i);
   });
 });
