@@ -1,0 +1,10 @@
+# Variabel untuk `bun run worker:dev` (Wrangler). Salin ke .dev.vars — jangan commit.
+#
+# Origin di lokal Wrangler (default port 8787). Kalau diubah, sesuaikan.
+CSRF_ORIGIN=http://localhost:8787
+
+# Biaya PBKDF2 untuk hash password di Workers. Turunkan bila kena limit CPU.
+PBKDF2_ITERATIONS=100000
+
+# "1" = jalankan migrasi skema otomatis saat isolate pertama hidup (dev saja).
+MIGRATE_ON_BOOT=1

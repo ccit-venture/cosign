@@ -7,3 +7,12 @@ demo-assets/
 node_modules/
 public/style.css
 uploads/
+
+# Cloudflare Workers / D1
+.wrangler/
+.dev.vars
+# Template di-inline untuk Worker — dibangun oleh `bun run views:build`
+src/views.generated.ts
+
+# Wrangler dry-run output
+.wrangler-dry/

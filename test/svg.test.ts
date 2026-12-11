@@ -175,7 +175,7 @@ describe("Blush-style composition", () => {
 
 describe("Web — vector mode (upload SVG layers, render one document)", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -284,7 +284,7 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
 
 describe("Web — vector layer naming", () => {
   test("trailing digits make a variant of the same layer", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -335,7 +335,7 @@ describe("Web — vector layer naming", () => {
 
 describe("Web — vector file naming forms", () => {
   test("head.gold.svg is a variant of head, not a new layer", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -381,7 +381,7 @@ describe("Web — vector file naming forms", () => {
 
 describe("Web — stacking order from file names", () => {
   test("numeric prefix pins the layer order", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -428,7 +428,7 @@ describe("Web — stacking order from file names", () => {
 
 describe("Web — vector guide page", () => {
   test("explains the export standard and needs auth", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
 
     const guest = await app.request("/studio/publications/vector-guide");
     expect(guest.status).toBe(302);
@@ -456,7 +456,7 @@ describe("Web — vector guide page", () => {
   });
 
   test("publications links to it", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const html = await (await app.request("/studio/publications", { headers: { cookie } })).text();
     expect(html).toContain('href="/studio/publications/vector-guide"');
@@ -495,7 +495,7 @@ describe("variant thumbnails", () => {
 
 describe("Web — sample pack download (no terminal needed)", () => {
   test("requires auth and serves a zip the OS can open", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
 
     const guest = await app.request("/studio/publications/vector-guide/pack.zip");
     expect(guest.status).toBe(302);
@@ -519,7 +519,7 @@ describe("Web — sample pack download (no terminal needed)", () => {
   });
 
   test("the guide offers only the download, no terminal commands", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const html = await (
       await app.request("/studio/publications/vector-guide", { headers: { cookie } })
@@ -534,7 +534,7 @@ describe("Web — sample pack download (no terminal needed)", () => {
 
 describe("Web — vector works on cards", () => {
   test("explore card inlines the composed SVG, no /uploads/uploads or raw svg <img>", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",

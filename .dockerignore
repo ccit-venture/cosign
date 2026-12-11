@@ -12,6 +12,10 @@ demo-assets
 
 # Data runtime & rahasia — TIDAK boleh masuk image.
 .env
+.dev.vars
+migrations
+wrangler.jsonc
+src/views.generated.ts
 .env.*
 !.env.example
 data

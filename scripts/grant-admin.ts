@@ -1,18 +1,20 @@
 import { env } from "bun";
-import { Database } from "bun:sqlite";
-import { migrate } from "../src/db";
+import { BunSqliteDriver } from "../src/data/bun-sqlite";
+import { migrate } from "../src/data/migrate";
 import { UserModel } from "../src/models/user.model";
 
 /**
- * Manage privileged roles from the command line.
+ * Manage privileged roles from the command line (server/SQLite).
  *
  *   bun run admin:grant <username>       → admin
  *   bun run superadmin:grant <username>  → superadmin (highest role)
  *   bun run admin:revoke <username>      → member
  *
- * Privileged accounts can only be created/removed here — there is no
- * self-service path, and a superadmin account cannot be changed from the
- * admin panel at all.
+ * Privileged accounts can only be created here — there is no self-service path,
+ * and a superadmin account cannot be changed from the admin panel at all.
+ *
+ * Untuk Cloudflare D1 tidak ada CLI lokal; pakai `wrangler d1 execute`
+ * (lihat docs/DEPLOY.md §6).
  */
 const [command, username] = process.argv.slice(2);
 
@@ -28,18 +30,19 @@ if (!username || !command || !["grant", "revoke", "superadmin"].includes(command
   process.exit(1);
 }
 
-const db = new Database(env.DB_FILE || "data/app.db", { create: true });
-migrate(db);
+const driver = BunSqliteDriver.open(env.DB_FILE || "data/app.db");
+await migrate(driver);
 
-const users = new UserModel(db);
-const id = users.idByUsername(username);
+const users = new UserModel(driver);
+const id = await users.idByUsername(username);
 
 if (!id) {
   console.error(`✖ User "${username}" not found. Register the account first, then run this again.`);
+  driver.close();
   process.exit(1);
 }
 
 const role = command === "grant" ? "admin" : command === "superadmin" ? "superadmin" : "member";
-users.setRole(id, role);
+await users.setRole(id, role);
 console.log(`✔ @${username} is now ${role}.`);
-db.close();
+driver.close();

@@ -10,7 +10,7 @@ siap dipakai**. **Cloudflare Workers + D1 belum** — alasannya di
 |---|---|---|
 | Docker Compose (VPS) | ✅ siap | jalur utama, dokumen ini |
 | Bun + systemd (tanpa Docker) | ✅ siap | [§5](#5-alternatif-tanpa-docker-systemd) |
-| Cloudflare Workers + D1 | ❌ belum | data layer masih sinkron, butuh refactor ([§6](#6-cloudflare-workers--d1-belum-didukung)) |
+| Cloudflare Workers + D1 | ✅ siap | D1 + R2 + assets binding ([§6](#6-cloudflare-workers--d1)) |
 
 ## 1. Kebutuhan
 
@@ -77,9 +77,10 @@ Dua **named volume** — keduanya wajib persisten:
 | `cosign-data` | `/app/data` | `app.db` + `app.db-wal` + `app.db-shm` |
 | `cosign-uploads` | `/app/uploads` | gambar part, avatar, SVG, asset 3D |
 
-Catatan: folder upload **hardcoded** `uploads/` relatif ke working directory
-(`src/uploads.ts`), jadi jangan pindahkan mount-nya tanpa mengubah kode. Semua
-path juga relatif terhadap CWD — container sudah berjalan di `/app`.
+Folder upload bisa dipindah lewat `UPLOAD_DIR` (default `uploads`, relatif ke
+working directory) — kalau diubah di Compose, sesuaikan juga volume mount-nya.
+Path di DB selalu berbentuk `uploads/<uuid>.<ext>`, jadi mengganti lokasi tidak
+merusak data lama selama isi foldernya ikut dipindah.
 
 `docker compose down` tidak menghapus volume; `down -v` **menghapus semuanya**.
 
@@ -141,58 +142,101 @@ Sebelum start: `bun install --frozen-lockfile --production && bun run build:css`
 (`public/style.css` tidak di-commit, jadi **wajib** dibangun), lalu
 `systemctl enable --now cosign`. Reverse proxy (nginx/Caddy) tetap disarankan.
 
-## 6. Cloudflare Workers + D1 (belum didukung)
+## 6. Cloudflare Workers + D1
 
-Runtime Workers **tidak punya** `bun:sqlite`, filesystem, dan argon2 — sementara
-aplikasi ini bergantung pada ketiganya. Jadi target Workers + D1 bukan sekadar
-ganti koneksi DB: perlu refactor.
+Didukung: aplikasi berjalan di runtime Workers, dengan **D1** untuk database,
+**R2** untuk media upload, dan **assets binding** untuk `public/`.
 
-**Yang sudah portabel:** routing Hono, template Eta (`eta.render` murni JS),
-`hono/csrf`, `secureHeaders`, seluruh view/partial.
+| Aspek | Server (Docker/Bun) | Cloudflare Workers |
+|---|---|---|
+| Database | `bun:sqlite` (`src/data/bun-sqlite.ts`) | D1 (`src/data/d1.ts`) |
+| Media upload | disk `uploads/` | R2 (`src/platform/storage-r2.ts`) |
+| Password | argon2id (`Bun.password`) | PBKDF2-SHA256 Web Crypto |
+| Template | Eta baca file `views/` | template **dikompilasi saat build** (`eta/core`) |
+| Aset statis | `hono/bun` serveStatic | assets binding (`public/`) |
+| Entry | `src/index.ts` | `src/worker.ts` |
 
-**Blocker dan perbaikannya:**
+Kode aplikasi (controller, model, view, middleware) **sama** untuk keduanya —
+perbedaan hanya di titik masuk dan adapter platform.
 
-| Blocker | Lokasi | Kenapa gagal di Workers | Perbaikan |
-|---|---|---|---|
-| Data layer sinkron | `src/db.ts`, 7 file `src/models/*.ts` (±157 query `.query/.run/.get/.all`) | D1 hanya punya API **async**; ±170 call-site di controller/middleware memanggil model secara sinkron | jadikan semua method model `async` + adapter D1; `await` di seluruh call-site |
-| Upload ke disk | `src/uploads.ts`, `Bun.write` ×6 & `unlinkSync`/`existsSync` di `karya.controller.ts` & `settings.controller.ts` | Workers tidak punya filesystem | abstraksi `Storage` (disk ⇄ R2), URL `/uploads/*` dilayani dari R2 |
-| Hash password argon2 | `src/models/user.model.ts:103,254` (`Bun.password`) | argon2 tidak tersedia di Workers | PBKDF2 (Web Crypto) + rehash saat login sukses; akun lama tetap jalan |
-| Static & entrypoint | `src/app.ts` (`hono/bun` `serveStatic`), `src/index.ts` (bentuk `Bun.serve`), `src/view.ts` (`env` dari `bun`) | API khusus Bun | `assets` binding / `hono/cloudflare-workers` + `export default { fetch }` |
-| Rate limit | `src/middleware/rate-limit.middleware.ts` | memori per-isolate, tidak konsisten | Durable Object / KV / Cloudflare Rate Limiting |
-| Migrasi skema | `supabase/migrations/001_init.sql` | dialek Supabase | migrasi versi D1 (`wrangler d1 migrations`) |
+### Persiapan (sekali)
 
-**Urutan refactor yang disarankan** (satu PR per langkah, test tetap hijau):
+```bash
+bun install
+bunx wrangler login
 
-1. `src/models/*` jadi `async` + interface `SqlDriver`; implementasi SQLite
-   membungkus API sinkron, jadi `bun test` dan deploy Docker tidak berubah.
-2. Tambah `D1Driver` + jalankan di `wrangler dev` (D1 lokal) sampai test web
-   lulus.
-3. Abstraksi storage: disk (sekarang) vs R2.
-4. Provider password + entrypoint Workers (`src/worker.ts`) + migrasi D1.
+# 1. Database
+bunx wrangler d1 create cosign
+#    → salin database_id ke "d1_databases[0].database_id" di wrangler.jsonc
 
-Target konfigurasi **setelah** refactor di atas (belum bisa dipakai sekarang):
+# 2. Bucket media
+bunx wrangler r2 bucket create cosign-uploads
 
-```toml
-# wrangler.toml — ilustrasi target, belum fungsional
-name = "cosign"
-main = "src/worker.ts"
-compatibility_date = "2026-01-01"
-compatibility_flags = ["nodejs_compat"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "cosign"
-database_id = "<id>"
-
-[[r2_buckets]]
-binding = "UPLOADS"
-bucket_name = "cosign-uploads"
+# 3. Buat bucket R2 development (opsional, untuk wrangler dev)
+bunx wrangler r2 bucket create cosign-uploads-dev
 ```
 
-**Alternatif yang jalan hari ini di Cloudflare:** jalankan image Docker yang
-sama lewat Cloudflare Containers (butuh volume persisten untuk `/app/data` dan
-`/app/uploads`) — verifikasi dulu batasan volume & biayanya. Untuk traffic
-kecil–menengah, VM murah + Compose (§3) jauh lebih sederhana.
+`wrangler.jsonc` memuat nama binding yang dipakai kode: `DB` (D1),
+`UPLOADS` (R2), `ASSETS` (aset statis), dan `vars.CSRF_ORIGIN`.
+
+### Migrasi skema
+
+Skema D1 di-`generate` dari `src/data/schema.ts` (sumber yang sama dengan
+server), jadi tidak ada dua definisi:
+
+```bash
+bun run d1:migration:build          # tulis ulang migrations/d1/0001_init.sql
+bun run d1:migrate:local            # apply ke D1 lokal (wrangler dev)
+bun run d1:migrate:remote           # apply ke D1 production
+```
+
+### Develop lokal
+
+```bash
+cp .dev.vars.example .dev.vars      # CSRF_ORIGIN=http://localhost:8787
+bun run d1:migrate:local
+bun run worker:dev                  # http://localhost:8787
+```
+
+`bun run worker:dev` menjalankan `views:build` lebih dulu: Workers tidak
+mengizinkan evaluasi kode dari string (`eval`/`new Function`), jadi Eta
+mengompilasi template saat **build** ke `src/views.generated.ts` (tidak
+di-commit) lalu Worker hanya mendaftarkan fungsinya.
+
+### Deploy
+
+```bash
+# 1. Set origin publik di wrangler.jsonc → vars.CSRF_ORIGIN
+# 2. Terapkan migrasi
+bun run d1:migrate:remote
+
+# 3. Build & deploy (CSS + inline template + wrangler deploy)
+bun run worker:deploy
+```
+
+Akun admin pertama: daftar lewat `/studio/register`, lalu jalankan SQL di D1
+(tidak ada CLI yang bisa menyentuh D1 dari lokal):
+
+```bash
+bunx wrangler d1 execute cosign --remote \
+  --command "UPDATE users SET role='admin' WHERE username='username-kamu'"
+```
+
+### Batasan yang perlu diketahui
+
+- **Hash password**: server memakai argon2id, Workers memakai PBKDF2. Hash
+  argon2 yang dimigrasikan ke D1 **tidak bisa** diverifikasi di Workers — user
+  terkait perlu reset password. Atur biaya PBKDF2 lewat `PBKDF2_ITERATIONS`
+  (default `100000`); plan Free (10ms CPU) mungkin perlu nilai lebih rendah.
+- **Transaksi**: D1 tidak punya `BEGIN`/`COMMIT` antar statement.
+  `withTransaction()` di D1 hanya menjalankan operasi berurutan (tidak atomik);
+  operasi yang memakainya idempoten sehingga aman diulang.
+- **Rate limit** masih in-memory per isolate, jadi lemah di Workers. Untuk
+  produksi serius pakai Cloudflare Rate Limiting Rules / Turnstile.
+- **Ukuran**: template di-inline (~36 file) + view + kode masih jauh di bawah
+  limit bundle Worker.
+- `MIGRATE_ON_BOOT=1` bisa dipakai di `.dev.vars` untuk migrasi otomatis saat
+  development; di production tetap pakai `d1:migrate:remote`.
 
 ## 7. Update & rollback
 
@@ -229,3 +273,14 @@ Rollback: `docker image tag cosign:previous cosign:latest && docker compose up -
 | `permission denied` di uploads | pakai named volume (default), jangan bind-mount folder milik uid lain |
 | Login berhasil tapi balik ke halaman login | `APP_URL` masih `http://` padahal diakses via HTTPS (cookie `secure`) |
 | Container restart terus | `docker compose logs app` — biasanya `.env` kurang atau `DB_FILE` tidak writable |
+
+Khusus Cloudflare Workers:
+
+| Gejala | Penyebab umum |
+|---|---|
+| Semua form POST 403 | `vars.CSRF_ORIGIN` (atau `.dev.vars`) belum sama dengan origin |
+| `D1_ERROR: no such table` | migrasi belum dijalankan (`d1:migrate:remote` / `d1:migrate:local`) |
+| Login selalu gagal setelah pindah dari server | hash argon2 tidak bisa diverifikasi di Workers — reset password |
+| Upload 500 / file hilang | binding `UPLOADS` salah atau bucket belum dibuat |
+| Template "Failed to get template" | `bun run views:build` belum dijalankan sebelum deploy |
+| 1102 Worker exceeded CPU limit | turunkan `PBKDF2_ITERATIONS`, atau pindah ke plan berbayar |

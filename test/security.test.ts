@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { createTestApp, registerUser, formPostHeaders } from "./helpers";
+import { serveStatic } from "hono/bun";
+import { CSRF_ORIGIN, createTestApp, registerUser, formPostHeaders } from "./helpers";
 
 describe("Rate limit — login/register", () => {
   test("11th login attempt from same IP → 429", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const attempt = () =>
       app.request("/studio/login", {
         method: "POST",
@@ -21,7 +22,7 @@ describe("Rate limit — login/register", () => {
   });
 
   test("register is also rate limited", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const attempt = (username: string) =>
       app.request("/studio/register", {
         method: "POST",
@@ -42,16 +43,27 @@ describe("injectLocals — static assets skip DB", () => {
   // so a clean CI checkout does not have it. Use a committed asset instead.
   test("serves a static asset even when DB would throw", async () => {
     const { createApp } = await import("../src/app");
-    const throwingDb = {
-      driver: "sqlite" as const,
-      sqlite: {
-        query() {
-          throw new Error("DB should not be touched for static assets");
-        },
-      } as never,
-      supabase: null,
+    // Driver yang meledak kalau tersentuh — static asset tidak boleh query DB.
+    const explode = () => {
+      throw new Error("DB should not be touched for static assets");
     };
-    const app = createApp(throwingDb);
+    const throwingDb = {
+      driver: {
+        kind: "sqlite" as const,
+        all: explode,
+        get: explode,
+        run: explode,
+        exec: explode,
+        withTransaction: explode,
+      } as never,
+      kind: "sqlite" as const,
+    };
+    const app = createApp(throwingDb, {
+      csrfOrigin: CSRF_ORIGIN,
+      assets: (hono) => {
+        hono.use("*", serveStatic({ root: "./public" }));
+      },
+    });
 
     const res = await app.request("/customizer.js", {
       headers: { cookie: "sid=whatever" },

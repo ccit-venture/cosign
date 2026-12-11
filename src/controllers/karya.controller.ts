@@ -1,15 +1,20 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { randomUUID } from "crypto";
-import { unlinkSync, existsSync } from "fs";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import { KaryaModel } from "../models/karya.model";
 import { CommentModel } from "../models/comment.model";
 import { requireAuth, getUserId } from "../middleware/auth.middleware";
 import { UserModel } from "../models/user.model";
 import { view, redirect, flashSuccess, flashError, renderFragment, type AppEnv } from "../view";
 import { partsByCategory, latestParts, parseViewBox, partLayout, layersFor, slotGroups } from "../composition";
-import { saveImage, MAX_UPLOAD_BODY } from "../uploads";
+import {
+  saveImage,
+  putUpload,
+  putUploadFile,
+  removeUpload,
+  uploadExists,
+  MAX_UPLOAD_BODY,
+} from "../uploads";
 import { imageSize } from "../imagesize";
 import { PACK, PACK_HEIGHT, PACK_WIDTH } from "../vector-sample-pack";
 import { zipFiles } from "../zip";
@@ -204,7 +209,7 @@ function saveAsset(
   if (file.size > MAX_ASSET_SIZE) {
     return { ok: false, error: "3D file size limit is 50MB." };
   }
-  return { ok: true, path: `${UPLOAD_DIR}/${randomUUID()}.${ext}`, ext };
+  return { ok: true, path: `${UPLOAD_DIR}/${crypto.randomUUID()}.${ext}`, ext };
 }
 
 /** parseBody returns File or File[] for a repeated field — normalise to an array. */
@@ -226,21 +231,18 @@ function firstString(value: unknown): string {
 export function karyaAdminController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  if (!db.sqlite) {
-    app.all("*", (c) => c.text("supabase mode not implemented", 501));
-    return app;
-  }
-
-  const karya = new KaryaModel(db.sqlite);
+  const karya = new KaryaModel(db.driver);
 
   /** Shared overview data for the dashboard + publications list (batch, no N+1). */
-  function overview(userId: string) {
-    const rows = karya.byUser(userId) as Array<Record<string, unknown>>;
+  async function overview(userId: string) {
+    const rows = (await karya.byUser(userId)) as Array<Record<string, unknown>>;
     // Batch queries for the whole list instead of one per karya (N+1).
     const ids = rows.map((k) => String(k.id));
-    const partsByKarya = karya.partsForMany(ids);
-    const assetsByKarya = karya.assetCountsForMany(ids);
-    const likesByKarya = karya.likeCountsForMany(ids);
+    const [partsByKarya, assetsByKarya, likesByKarya] = await Promise.all([
+      karya.partsForMany(ids),
+      karya.assetCountsForMany(ids),
+      karya.likeCountsForMany(ids),
+    ]);
     const items = rows.map((k) => {
       const id = String(k.id);
       const parts = partsByKarya[id] ?? [];
@@ -268,8 +270,8 @@ export function karyaAdminController(db: Db) {
   }
 
   // GET /studio — creator dashboard: greeting, stats + works needing attention
-  app.get("/", requireAuth(db), (c) => {
-    const { items, incomplete, stats } = overview(c.get("userId"));
+  app.get("/", requireAuth(db), async (c) => {
+    const { items, incomplete, stats } = await overview(c.get("userId"));
     return view(c, "studio/dashboard", {
       karya: items,
       incomplete,
@@ -281,8 +283,8 @@ export function karyaAdminController(db: Db) {
   app.get("/karya", (c) => c.redirect("/studio/publications", 301));
 
   // GET /studio/publications — all works + create form
-  app.get("/publications", requireAuth(db), (c) => {
-    const { items, incomplete, stats } = overview(c.get("userId"));
+  app.get("/publications", requireAuth(db), async (c) => {
+    const { items, incomplete, stats } = await overview(c.get("userId"));
     return view(c, "studio/publications", {
       karya: items,
       incomplete,
@@ -343,7 +345,7 @@ export function karyaAdminController(db: Db) {
       flashError(c, "Title is required.");
       return redirect(c, "/studio/publications/new");
     }
-    const id = karya.create({
+    const id = await karya.create({
       userId: c.get("userId") as string,
       judul,
       deskripsi,
@@ -359,8 +361,8 @@ export function karyaAdminController(db: Db) {
   });
 
   // GET /studio/karya/:id — manage parts (upload per category, delete part)
-  app.get("/karya/:id", requireAuth(db), (c) => {
-    const item = karya.findById(c.req.param("id")!);
+  app.get("/karya/:id", requireAuth(db), async (c) => {
+    const item = await karya.findById(c.req.param("id")!);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
@@ -368,22 +370,23 @@ export function karyaAdminController(db: Db) {
     if (item.tipe === "3d") {
       return redirect(c, `/studio/karya/${item.id}/3d`);
     }
-    const parts = karya.parts(item.id);
+    const parts = await karya.parts(item.id);
     const canvas = parseViewBox(item.view_box);
+    const slots = await karya.slots(item.id);
     return view(c, "studio/karya/show", {
       karya: item,
       byCategory: partsByCategory(parts),
       kategoriList: PART_KATEGORI,
       workKategoriList: KATEGORI_LIST,
       canvas,
-      layers: layersFor(parts, karya.slots(item.id), canvas),
-      slotCount: karya.slots(item.id).length,
+      layers: layersFor(parts, slots, canvas),
+      slotCount: slots.length,
     });
   });
 
   // GET /studio/karya/:id/3d — manage 3D assets
-  app.get("/karya/:id/3d", requireAuth(db), (c) => {
-    const item = karya.findById(c.req.param("id")!);
+  app.get("/karya/:id/3d", requireAuth(db), async (c) => {
+    const item = await karya.findById(c.req.param("id")!);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
@@ -393,7 +396,7 @@ export function karyaAdminController(db: Db) {
     }
     return view(c, "studio/karya/show3d", {
       karya: item,
-      assets: karya.assets(item.id),
+      assets: await karya.assets(item.id),
       workKategoriList: KATEGORI_LIST,
     });
   });
@@ -411,7 +414,7 @@ export function karyaAdminController(db: Db) {
     }),
     async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
@@ -436,12 +439,12 @@ export function karyaAdminController(db: Db) {
         errors.push(`${file.name}: ${saved.error}`);
         continue;
       }
-      await Bun.write(saved.path, file);
-      if (!existsSync(saved.path)) {
+      await putUploadFile(saved.path, file);
+      if (!(await uploadExists(saved.path))) {
         errors.push(`${file.name}: failed to save on the server.`);
         continue;
       }
-      karya.addAsset({
+      await karya.addAsset({
         karyaId: id,
         nama: files.length === 1 && nama ? nama : file.name,
         mediaPath: saved.path,
@@ -460,24 +463,21 @@ export function karyaAdminController(db: Db) {
   });
 
   // POST /studio/karya/:id/3d/:aid/delete — remove one 3D asset
-  app.post("/karya/:id/3d/:aid/delete", requireAuth(db), (c) => {
+  app.post("/karya/:id/3d/:aid/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    const asset = karya.findAsset(c.req.param("aid")!);
+    const asset = await karya.findAsset(c.req.param("aid")!);
     if (!asset || asset.karya_id !== id) {
       flashError(c, "Asset not found.");
       return redirect(c, `/studio/karya/${id}/3d`);
     }
-    karya.deleteAsset(asset.id);
-    try {
-      unlinkSync(asset.media_path);
-    } catch {
-      // file already gone — ignore
-    }
+    await karya.deleteAsset(asset.id);
+    // file already gone is ignored by the storage layer
+    await removeUpload(asset.media_path);
     flashSuccess(c, "3D asset deleted.");
     return redirect(c, `/studio/karya/${id}/3d`);
   });
@@ -485,7 +485,7 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/edit — update title, description & category
   app.post("/karya/:id/edit", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
@@ -498,7 +498,7 @@ export function karyaAdminController(db: Db) {
       flashError(c, "Title is required.");
       return redirect(c, `/studio/karya/${id}`);
     }
-    karya.update(id, { judul, deskripsi, kategori });
+    await karya.update(id, { judul, deskripsi, kategori });
     flashSuccess(c, "Work updated.");
     return redirect(c, `/studio/karya/${id}`);
   });
@@ -506,9 +506,9 @@ export function karyaAdminController(db: Db) {
   // --- anchor composition: canvas + slots + multi-file upload ---
 
   /** Shared loader for the slot builder page. */
-  function slotData(item: { id: string; view_box: string }, previewId: string | null = null) {
-    const slots = karya.slots(item.id);
-    const parts = karya.parts(item.id);
+  async function slotData(item: { id: string; view_box: string }, previewId: string | null = null) {
+    const slots = await karya.slots(item.id);
+    const parts = await karya.parts(item.id);
     const canvas = parseViewBox(item.view_box);
     return {
       slots,
@@ -520,26 +520,27 @@ export function karyaAdminController(db: Db) {
   }
 
   /** `?preview=<partId>` — the variant the creator is currently working on. */
-  function previewFromQuery(karyaId: string, raw: string | undefined): string | null {
+  async function previewFromQuery(karyaId: string, raw: string | undefined): Promise<string | null> {
     if (!raw) return null;
-    const part = karya.findPart(raw);
+    const part = await karya.findPart(raw);
     return part && part.karya_id === karyaId ? part.id : null;
   }
 
   // GET /studio/karya/:id/slots — slot builder (anchors, multi-variant upload)
-  app.get("/karya/:id/slots", requireAuth(db), (c) => {
-    const item = karya.findById(c.req.param("id")!);
+  app.get("/karya/:id/slots", requireAuth(db), async (c) => {
+    const item = await karya.findById(c.req.param("id")!);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
     if (item.tipe === "3d") return redirect(c, `/studio/karya/${item.id}/3d`);
+    const previewId = await previewFromQuery(item.id, c.req.query("preview"));
     return view(c, "studio/karya/slots", {
       karya: item,
-      ...slotData(item, previewFromQuery(item.id, c.req.query("preview"))),
+      ...(await slotData(item, previewId)),
       maxSlots: MAX_SLOTS,
       maxVariants: MAX_VARIANTS,
-      renderMode: karya.renderMode(item.id),
+      renderMode: await karya.renderMode(item.id),
     });
   });
 
@@ -593,17 +594,17 @@ export function karyaAdminController(db: Db) {
   }
 
   /** Data needed to re-render one layer card (full page + HTMX partial). */
-  function slotCard(karyaId: string, slotId: string) {
-    const slots = karya.slots(karyaId);
-    const parts = karya.parts(karyaId);
+  async function slotCard(karyaId: string, slotId: string) {
+    const slots = await karya.slots(karyaId);
+    const parts = await karya.parts(karyaId);
     const group = slotGroups(parts, slots).find((entry) => entry.slot.id === slotId);
-    const row = karya.findById(karyaId);
+    const row = await karya.findById(karyaId);
     return group && row
       ? { g: group, karya: row, maxVariants: MAX_VARIANTS, previewId: null }
       : null;
   }
 
-  function createLayer(
+  async function createLayer(
     karyaId: string,
     label: string,
     baseKey: string,
@@ -613,12 +614,12 @@ export function karyaAdminController(db: Db) {
       anchorX?: number;
       anchorY?: number;
     } = {}
-  ): string {
-    return karya.addSlot({
+  ): Promise<string> {
+    return await karya.addSlot({
       karyaId,
-      slotKey: uniqueSlotKey(karyaId, baseKey),
+      slotKey: await uniqueSlotKey(karyaId, baseKey),
       label,
-      zIndex: extra.zIndex ?? topZ(karya.slots(karyaId)),
+      zIndex: extra.zIndex ?? topZ(await karya.slots(karyaId)),
       swappable: extra.swappable ?? 1,
       anchorX: extra.anchorX ?? 0.5,
       anchorY: extra.anchorY ?? 0.5,
@@ -626,9 +627,9 @@ export function karyaAdminController(db: Db) {
   }
 
   /** Slugs must be unique per karya ("Head", "Head 2", …). */
-  function uniqueSlotKey(karyaId: string, baseKey: string): string {
+  async function uniqueSlotKey(karyaId: string, baseKey: string): Promise<string> {
     let slotKey = baseKey;
-    for (let n = 2; karya.findSlotByKey(karyaId, slotKey); n++) slotKey = `${baseKey}-${n}`;
+    for (let n = 2; await karya.findSlotByKey(karyaId, slotKey); n++) slotKey = `${baseKey}-${n}`;
     return slotKey;
   }
 
@@ -639,8 +640,8 @@ export function karyaAdminController(db: Db) {
    * mirrors them on submit), so a quick action like "Unlock" or "Upload" saves
    * the pending drag too instead of throwing it away.
    */
-  function applyLayoutFields(body: Record<string, unknown>, karyaId: string): number {
-    const byId = new Map(karya.slots(karyaId).map((s) => [s.id, s]));
+  async function applyLayoutFields(body: Record<string, unknown>, karyaId: string): Promise<number> {
+    const byId = new Map((await karya.slots(karyaId)).map((s) => [s.id, s]));
     if (byId.size === 0) return 0;
 
     // slot_<id>_x / _y / _size — one mount point + width per layer.
@@ -690,7 +691,7 @@ export function karyaAdminController(db: Db) {
 
     for (const [slotId, entry] of touched) {
       const slot = byId.get(slotId)!;
-      karya.updateSlotLayout(slotId, {
+      await karya.updateSlotLayout(slotId, {
         anchorX: clamp01(entry.x ?? slot.anchor_x),
         anchorY: clamp01(entry.y ?? slot.anchor_y),
         sizeRatio:
@@ -702,9 +703,9 @@ export function karyaAdminController(db: Db) {
     // anchor outside the image for the composition to line up.
     let changedParts = 0;
     for (const [partId, entry] of touchedParts) {
-      const part = karya.findPart(partId);
+      const part = await karya.findPart(partId);
       if (!part || part.karya_id !== karyaId) continue;
-      karya.updatePartBox(partId, {
+      await karya.updatePartBox(partId, {
         anchorX: Math.min(2, Math.max(-1, entry.ax ?? part.anchor_x)),
         anchorY: Math.min(2, Math.max(-1, entry.ay ?? part.anchor_y)),
         widthRatio:
@@ -720,10 +721,10 @@ export function karyaAdminController(db: Db) {
   }
 
   /** Apply the layer stack if the request carried an `order` field. */
-  function applyOrderField(body: Record<string, unknown>, karyaId: string): boolean {
+  async function applyOrderField(body: Record<string, unknown>, karyaId: string): Promise<boolean> {
     const raw = String(body.order ?? "").trim();
     if (!raw) return false;
-    const slots = karya.slots(karyaId);
+    const slots = await karya.slots(karyaId);
     if (slots.length < 2) return false;
     const owned = new Set(slots.map((s) => s.id));
     const ordered: string[] = [];
@@ -733,21 +734,21 @@ export function karyaAdminController(db: Db) {
     if (ordered.length === 0) return false;
     // Anything the browser left out keeps its place at the back.
     for (const slot of slots) if (!ordered.includes(slot.id)) ordered.push(slot.id);
-    karya.reorderSlots(karyaId, ordered);
+    await karya.reorderSlots(karyaId, ordered);
     return true;
   }
 
   // POST /studio/karya/:id/layout — persist canvas drag/resize (one form, all slots)
   app.post("/karya/:id/layout", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
     const body = await c.req.parseBody();
-    const layoutChanges = applyLayoutFields(body, id);
-    const orderChanged = applyOrderField(body, id);
+    const layoutChanges = await applyLayoutFields(body, id);
+    const orderChanged = await applyOrderField(body, id);
 
     if (isHtmx(c)) {
       // Nothing to swap: the canvas already shows what was saved. Answer with a
@@ -778,20 +779,20 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/canvas — set the canvas every part is authored on
   app.post("/karya/:id/canvas", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
+    await applyLayoutFields(body, id);
     const w = Math.round(Number(String(body.canvas_w ?? "")));
     const h = Math.round(Number(String(body.canvas_h ?? "")));
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1 || w > 10000 || h > 10000) {
       flashError(c, "Canvas size must be between 1 and 10000 pixels.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
-    karya.setViewBox(id, `0 0 ${w} ${h}`);
+    await karya.setViewBox(id, `0 0 ${w} ${h}`);
     flashSuccess(c, `Canvas set to ${w} × ${h}.`);
     return redirect(c, `/studio/karya/${id}/slots`);
   });
@@ -799,18 +800,18 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots — add a layer slot
   app.post("/karya/:id/slots", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    if (karya.slots(id).length >= MAX_SLOTS) {
+    if ((await karya.slots(id)).length >= MAX_SLOTS) {
       flashError(c, `A work can have at most ${MAX_SLOTS} slots.`);
       return redirect(c, `/studio/karya/${id}/slots`);
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    applyOrderField(body, id);
+    await applyLayoutFields(body, id);
+    await applyOrderField(body, id);
     const label = String(body.label ?? "").trim();
     const baseKey = slugify(body.slot_key) || slugify(label);
     if (!label || !baseKey) {
@@ -821,8 +822,8 @@ export function karyaAdminController(db: Db) {
     // of the stack, centred, swappable). The canvas editor and the lock button
     // are where those get adjusted.
     const zRaw = Number(String(body.z_index ?? ""));
-    const before = karya.slots(id).length;
-    const newSlotId = createLayer(id, label, baseKey, {
+    const before = (await karya.slots(id)).length;
+    const newSlotId = await createLayer(id, label, baseKey, {
       zIndex: Number.isFinite(zRaw) && String(body.z_index ?? "").trim() !== "" ? Math.round(zRaw) : undefined,
       swappable: flag(body.swappable, 1),
       anchorX: fraction(body.anchor_x, 0.5),
@@ -834,7 +835,7 @@ export function karyaAdminController(db: Db) {
         c.header("HX-Refresh", "true");
         return c.body(null, 200);
       }
-      const card = slotCard(id, newSlotId);
+      const card = await slotCard(id, newSlotId);
       if (!card) return failRedirect(c, `/studio/karya/${id}/slots`);
       // The strip chip is cloned client-side: htmx drops the wrapper element
       // for non-inline OOB swaps, which lost the chip's pill styling and its id.
@@ -858,18 +859,18 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/mode — switch between canvas (raster) and vector
   app.post("/karya/:id/mode", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return failRedirect(c, "/studio/publications");
     }
     const body = await c.req.parseBody();
     const mode = String(body.mode ?? "") === "vector" ? "vector" : "canvas";
-    if (mode === "vector" && karya.parts(id).some((part) => !part.svg_markup)) {
+    if (mode === "vector" && (await karya.parts(id)).some((part) => !part.svg_markup)) {
       flashError(c, "Switch to vector after uploading SVG layers only — remove the raster layers first.");
       return failRedirect(c, `/studio/karya/${id}/slots`);
     }
-    karya.setRenderMode(id, mode);
+    await karya.setRenderMode(id, mode);
     flashSuccess(c, mode === "vector" ? "Vector mode on." : "Canvas mode on.");
     return redirect(c, `/studio/karya/${id}/slots`);
   });
@@ -887,14 +888,14 @@ export function karyaAdminController(db: Db) {
     }),
     async (c) => {
       const id = c.req.param("id")!;
-      const item = karya.findById(id);
+      const item = await karya.findById(id);
       if (!item || !isOwner(item, c.get("userId") as string)) {
         flashError(c, "Work not found.");
         return failRedirect(c, "/studio/publications");
       }
 
       const body = await c.req.parseBody({ all: true });
-      applyLayoutFields(body, id);
+      await applyLayoutFields(body, id);
       const raw = body.media;
       const files = (Array.isArray(raw) ? raw : [raw]).filter(
         (f): f is File => f instanceof File && f.size > 0
@@ -904,13 +905,13 @@ export function karyaAdminController(db: Db) {
         return failRedirect(c, `/studio/karya/${id}/slots`);
       }
 
-      const canvas = parseViewBox(karya.viewBox(id));
+      const canvas = parseViewBox(await karya.viewBox(id));
       const canvasBox = `0 0 ${canvas.w} ${canvas.h}`;
       const created: { slotId: string; partId: string }[] = [];
       let failed: string | null = null;
 
       for (const file of files) {
-        if (karya.slots(id).length >= MAX_SLOTS) {
+        if ((await karya.slots(id)).length >= MAX_SLOTS) {
           failed = `A work can have at most ${MAX_SLOTS} layers.`;
           break;
         }
@@ -931,20 +932,20 @@ export function karyaAdminController(db: Db) {
         }
 
         const { slotKey, label, part: partName, order } = svgLayerName(file.name);
+        const existingSlot = await karya.findSlotByKey(id, slotKey);
+        // "01-head.svg" pins the stacking order; otherwise it goes on top.
         const slot =
-          karya.findSlotByKey(id, slotKey) ??
-          (() => {
-            // "01-head.svg" pins the stacking order; otherwise it goes on top.
-            const slotId = createLayer(id, label, slotKey, {
+          existingSlot ?? {
+            id: await createLayer(id, label, slotKey, {
               zIndex: order === null ? undefined : order * 10,
-            });
-            return { id: slotId, slot_key: slotKey } as { id: string; slot_key: string };
-          })();
-        const stored = `${UPLOAD_DIR}/${randomUUID()}.svg`;
-        await Bun.write(stored, clean.svg);
+            }),
+            slot_key: slotKey,
+          };
+        const stored = `${UPLOAD_DIR}/${crypto.randomUUID()}.svg`;
+        await putUpload(stored, new TextEncoder().encode(clean.svg), "image/svg+xml");
 
-        const hasDefault = karya.partsBySlot(slot.id).some((p) => p.is_default === 1);
-        const partId = karya.addPart({
+        const hasDefault = (await karya.partsBySlot(slot.id)).some((p) => p.is_default === 1);
+        const partId = await karya.addPart({
           karyaId: id,
           kategori: slot.slot_key,
           mediaPath: stored,
@@ -964,7 +965,7 @@ export function karyaAdminController(db: Db) {
         return failRedirect(c, `/studio/karya/${id}/slots`);
       }
       // Uploading vectors makes the work a vector composition.
-      karya.setRenderMode(id, "vector");
+      await karya.setRenderMode(id, "vector");
 
       flashSuccess(
         c,
@@ -988,14 +989,14 @@ export function karyaAdminController(db: Db) {
     }),
     async (c) => {
       const id = c.req.param("id")!;
-      const item = karya.findById(id);
+      const item = await karya.findById(id);
       if (!item || !isOwner(item, c.get("userId") as string)) {
         flashError(c, "Work not found.");
         return redirect(c, "/studio/publications");
       }
       const body = await c.req.parseBody({ all: true });
-      applyLayoutFields(body, id);
-      applyOrderField(body, id);
+      await applyLayoutFields(body, id);
+      await applyOrderField(body, id);
 
       const raw = body.media;
       const files = (Array.isArray(raw) ? raw : [raw]).filter(
@@ -1006,12 +1007,12 @@ export function karyaAdminController(db: Db) {
         return redirect(c, `/studio/karya/${id}/slots`);
       }
 
-      const canvas = parseViewBox(karya.viewBox(id));
-      const before = karya.slots(id).length;
+      const canvas = parseViewBox(await karya.viewBox(id));
+      const before = (await karya.slots(id)).length;
       let added = 0;
       const createdSlotIds: string[] = [];
       for (const file of files) {
-        if (karya.slots(id).length >= MAX_SLOTS) {
+        if ((await karya.slots(id)).length >= MAX_SLOTS) {
           flashError(c, `A work can have at most ${MAX_SLOTS} layers.`);
           break;
         }
@@ -1021,23 +1022,23 @@ export function karyaAdminController(db: Db) {
           break;
         }
         const size = await readImageSize(file);
-        await Bun.write(check.path, file);
-        if (!existsSync(check.path)) {
+        await putUploadFile(check.path, file);
+        if (!(await uploadExists(check.path))) {
           flashError(c, "Failed to save the image on the server.");
           break;
         }
         // One file = one layer named after the file. No numbers, no questions.
         const label = layerLabelFromFile(file.name);
-        const slotId = karya.addSlot({
+        const slotId = await karya.addSlot({
           karyaId: id,
-          slotKey: uniqueSlotKey(id, slugify(label) || "layer"),
+          slotKey: await uniqueSlotKey(id, slugify(label) || "layer"),
           label,
-          zIndex: topZ(karya.slots(id)),
+          zIndex: topZ(await karya.slots(id)),
           swappable: 1,
           anchorX: 0.5,
           anchorY: 0.5,
         });
-        karya.addPart({
+        await karya.addPart({
           karyaId: id,
           kategori: slugify(label) || "layer",
           mediaPath: check.path,
@@ -1060,9 +1061,9 @@ export function karyaAdminController(db: Db) {
           c.header("HX-Refresh", "true");
           return c.body(null, 200);
         }
-        const cards = createdSlotIds
-          .map((slotId) => slotCard(id, slotId))
-          .filter((card): card is NonNullable<typeof card> => card !== null);
+        const cards = (
+          await Promise.all(createdSlotIds.map((slotId) => slotCard(id, slotId)))
+        ).filter((card): card is NonNullable<typeof card> => card !== null);
         c.header("HX-Trigger", JSON.stringify({ "cosign:layers": cards.map(layerPayload) }));
         return c.html(
           [
@@ -1093,19 +1094,19 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/reorder — rewrite the layer stack (front first)
   app.post("/karya/:id/slots/reorder", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    const slots = karya.slots(id);
+    const slots = await karya.slots(id);
     if (slots.length < 2) {
       flashError(c, "Add at least two layers to reorder them.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
 
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
+    await applyLayoutFields(body, id);
     const submitted = String(body.order ?? "")
       .split(/[,\s]+/)
       .map((v) => v.trim())
@@ -1123,7 +1124,7 @@ export function karyaAdminController(db: Db) {
       return redirect(c, `/studio/karya/${id}/slots`);
     }
 
-    karya.reorderSlots(id, ordered);
+    await karya.reorderSlots(id, ordered);
 
     if (isHtmx(c)) {
       c.header(
@@ -1142,22 +1143,22 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/toggle-lock — one-click visitor swap
   app.post("/karya/:id/slots/:sid/toggle-lock", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return failRedirect(c, "/studio/publications");
     }
     // The builder mirrors its pending drag into every form, so save it first.
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    applyOrderField(body, id);
-    const slot = karya.findSlot(c.req.param("sid")!);
+    await applyLayoutFields(body, id);
+    await applyOrderField(body, id);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return failRedirect(c, `/studio/karya/${id}/slots`);
     }
     const next = slot.swappable ? 0 : 1;
-    karya.updateSlot(slot.id, {
+    await karya.updateSlot(slot.id, {
       label: slot.label,
       zIndex: slot.z_index,
       swappable: next,
@@ -1167,7 +1168,7 @@ export function karyaAdminController(db: Db) {
     });
 
     if (isHtmx(c)) {
-      const card = slotCard(id, slot.id);
+      const card = await slotCard(id, slot.id);
       if (card) return c.html(renderFragment("studio/partials/slot-card", card));
       return failRedirect(c, `/studio/karya/${id}/slots`);
     }
@@ -1184,22 +1185,22 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/edit — change label/z/mount point/policy
   app.post("/karya/:id/slots/:sid/edit", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    const slot = karya.findSlot(c.req.param("sid")!);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    applyOrderField(body, id);
+    await applyLayoutFields(body, id);
+    await applyOrderField(body, id);
     const label = String(body.label ?? "").trim() || slot.label;
     const zRaw = Number(String(body.z_index ?? ""));
-    karya.updateSlot(slot.id, {
+    await karya.updateSlot(slot.id, {
       label,
       zIndex: Number.isFinite(zRaw) ? Math.round(zRaw) : slot.z_index,
       swappable: flag(body.swappable, slot.swappable),
@@ -1215,17 +1216,17 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/parts/:pid/delete — delete one image
   app.post("/karya/:id/slots/:sid/parts/:pid/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return failRedirect(c, "/studio/publications");
     }
-    const slot = karya.findSlot(c.req.param("sid")!);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return failRedirect(c, `/studio/karya/${id}/slots`);
     }
-    const part = karya.findPart(c.req.param("pid")!);
+    const part = await karya.findPart(c.req.param("pid")!);
     if (!part || part.slot_id !== slot.id) {
       flashError(c, "Variant not found.");
       return failRedirect(c, `/studio/karya/${id}/slots`);
@@ -1233,17 +1234,14 @@ export function karyaAdminController(db: Db) {
 
     // The builder mirrors pending drags into every form, so keep them.
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
+    await applyLayoutFields(body, id);
 
-    karya.deletePart(part.id);
-    try {
-      unlinkSync(part.media_path);
-    } catch {
-      // file already gone — ignore
-    }
+    await karya.deletePart(part.id);
+    // A missing file is not an error (storage delete ignores it).
+    await removeUpload(part.media_path);
 
     if (isHtmx(c)) {
-      const card = slotCard(id, slot.id);
+      const card = await slotCard(id, slot.id);
       if (!card) return failRedirect(c, `/studio/karya/${id}/slots`);
       // The canvas must stop showing the removed image (and its broken box).
       const triggers: Record<string, unknown> = {
@@ -1271,29 +1269,25 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/delete — delete slot + its files
   app.post("/karya/:id/slots/:sid/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    const slot = karya.findSlot(c.req.param("sid")!);
+    await applyLayoutFields(body, id);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
     const removedPartIds: string[] = [];
-    for (const part of karya.partsBySlot(slot.id)) {
+    for (const part of await karya.partsBySlot(slot.id)) {
       removedPartIds.push(part.id);
-      karya.deletePart(part.id);
-      try {
-        unlinkSync(part.media_path);
-      } catch {
-        // already gone — ignore
-      }
+      await karya.deletePart(part.id);
+      await removeUpload(part.media_path);
     }
-    karya.deleteSlot(slot.id);
+    await karya.deleteSlot(slot.id);
 
     if (isHtmx(c)) {
       // The card is removed client-side (hx-swap="delete"); tell the canvas and
@@ -1332,12 +1326,12 @@ export function karyaAdminController(db: Db) {
     }),
     async (c) => {
       const id = c.req.param("id")!;
-      const item = karya.findById(id);
+      const item = await karya.findById(id);
       if (!item || !isOwner(item, c.get("userId") as string)) {
         flashError(c, "Work not found.");
         return redirect(c, "/studio/publications");
       }
-      const slot = karya.findSlot(c.req.param("sid")!);
+      const slot = await karya.findSlot(c.req.param("sid")!);
       if (!slot || slot.karya_id !== id) {
         flashError(c, "Slot not found.");
         return redirect(c, `/studio/karya/${id}/slots`);
@@ -1346,8 +1340,8 @@ export function karyaAdminController(db: Db) {
       // `all: true` — a <input multiple> sends the same field name many times,
       // and Hono only collects repeated values when explicitly asked to.
       const body = await c.req.parseBody({ all: true });
-      applyLayoutFields(body, id);
-      applyOrderField(body, id);
+      await applyLayoutFields(body, id);
+      await applyOrderField(body, id);
       const raw = body.media;
       const files = (Array.isArray(raw) ? raw : [raw]).filter(
         (f): f is File => f instanceof File && f.size > 0
@@ -1360,7 +1354,7 @@ export function karyaAdminController(db: Db) {
         flashError(c, `Upload at most ${MAX_MULTI_FILES} files at a time.`);
         return redirect(c, `/studio/karya/${id}/slots`);
       }
-      if (karya.partsBySlot(slot.id).length + files.length > MAX_VARIANTS) {
+      if ((await karya.partsBySlot(slot.id)).length + files.length > MAX_VARIANTS) {
         flashError(c, `This slot is full (max ${MAX_VARIANTS} variants).`);
         return redirect(c, `/studio/karya/${id}/slots`);
       }
@@ -1371,7 +1365,7 @@ export function karyaAdminController(db: Db) {
       // No width given? Use the image's natural size on this canvas, so a
       // beginner uploads without typing any percentage.
       const requestedRatio = optionalRatio(body.width_ratio);
-      const hasDefault = karya.partsBySlot(slot.id).some((p) => p.is_default === 1);
+      const hasDefault = (await karya.partsBySlot(slot.id)).some((p) => p.is_default === 1);
 
       const saved: string[] = [];
       const addedIds: string[] = [];
@@ -1384,13 +1378,13 @@ export function karyaAdminController(db: Db) {
           break;
         }
         const size = await readImageSize(file);
-        await Bun.write(check.path, file);
-        if (!existsSync(check.path)) {
+        await putUploadFile(check.path, file);
+        if (!(await uploadExists(check.path))) {
           failed = "Failed to save the image on the server.";
           break;
         }
         saved.push(check.path);
-        const partId = karya.addPart({
+        const partId = await karya.addPart({
           karyaId: id,
           // Legacy cards group by `kategori`; keep it mirroring the slot key.
           kategori: slot.slot_key,
@@ -1411,17 +1405,13 @@ export function karyaAdminController(db: Db) {
 
       if (added === 0) {
         for (const path of saved) {
-          try {
-            unlinkSync(path);
-          } catch {
-            // ignore
-          }
+          await removeUpload(path);
         }
         flashError(c, failed ?? "Upload failed.");
         return redirect(c, `/studio/karya/${id}/slots`);
       }
       if (isHtmx(c)) {
-        const card = slotCard(id, slot.id);
+        const card = await slotCard(id, slot.id);
         if (!card) return failRedirect(c, `/studio/karya/${id}/slots`);
         const fresh = card.g.parts.filter((p) => addedIds.includes(p.id));
         // If a new image became the default, the canvas must show it too.
@@ -1456,28 +1446,28 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/parts/:pid/default — pick the shown variant
   app.post("/karya/:id/slots/:sid/parts/:pid/default", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return failRedirect(c, "/studio/publications");
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    applyOrderField(body, id);
-    const slot = karya.findSlot(c.req.param("sid")!);
+    await applyLayoutFields(body, id);
+    await applyOrderField(body, id);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
-    const part = karya.findPart(c.req.param("pid")!);
+    const part = await karya.findPart(c.req.param("pid")!);
     if (!part || part.slot_id !== slot.id) {
       flashError(c, "Variant not found.");
       return failRedirect(c, `/studio/karya/${id}/slots`);
     }
-    karya.setDefaultPart(slot.id, part.id);
+    await karya.setDefaultPart(slot.id, part.id);
 
     if (isHtmx(c)) {
-      const card = slotCard(id, slot.id);
+      const card = await slotCard(id, slot.id);
       if (!card) return failRedirect(c, `/studio/karya/${id}/slots`);
       // The canvas sits outside this card, so tell the editor what changed.
       c.header(
@@ -1505,24 +1495,24 @@ export function karyaAdminController(db: Db) {
   // POST /studio/karya/:id/slots/:sid/parts/:pid/box — re-anchor one variant
   app.post("/karya/:id/slots/:sid/parts/:pid/box", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    const slot = karya.findSlot(c.req.param("sid")!);
+    const slot = await karya.findSlot(c.req.param("sid")!);
     if (!slot || slot.karya_id !== id) {
       flashError(c, "Slot not found.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
-    const part = karya.findPart(c.req.param("pid")!);
+    const part = await karya.findPart(c.req.param("pid")!);
     if (!part || part.slot_id !== slot.id) {
       flashError(c, "Variant not found.");
       return redirect(c, `/studio/karya/${id}/slots`);
     }
     const body = await c.req.parseBody();
-    applyLayoutFields(body, id);
-    karya.updatePartBox(part.id, {
+    await applyLayoutFields(body, id);
+    await karya.updatePartBox(part.id, {
       anchorX: fraction(body.anchor_x, part.anchor_x),
       anchorY: fraction(body.anchor_y, part.anchor_y),
       widthRatio: optionalRatio(body.width_ratio) ?? part.width_ratio,
@@ -1545,7 +1535,7 @@ export function karyaAdminController(db: Db) {
     }),
     async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
@@ -1568,17 +1558,17 @@ export function karyaAdminController(db: Db) {
       return redirect(c, `/studio/karya/${id}`);
     }
     const size = await readImageSize(file);
-    await Bun.write(saved.path, file);
-    if (!existsSync(saved.path)) {
+    await putUploadFile(saved.path, file);
+    if (!(await uploadExists(saved.path))) {
       flashError(c, "Failed to save the image on the server.");
       return redirect(c, `/studio/karya/${id}`);
     }
     // Legacy upload: map the category onto a slot, creating it on first use.
     const preset = KATEGORI_PRESETS[kategori]!;
+    const existingSlot = await karya.findSlotByKey(id, kategori);
     const slot =
-      karya.findSlotByKey(id, kategori) ??
-      (() => {
-        const slotId = karya.addSlot({
+      existingSlot ?? {
+        id: await karya.addSlot({
           karyaId: id,
           slotKey: kategori,
           label: preset.label,
@@ -1586,11 +1576,10 @@ export function karyaAdminController(db: Db) {
           swappable: 1,
           anchorX: preset.slotAnchor[0],
           anchorY: preset.slotAnchor[1],
-        });
-        return { id: slotId };
-      })();
-    const hasDefault = karya.partsBySlot(slot.id).some((p) => p.is_default === 1);
-    karya.addPart({
+        }),
+      };
+    const hasDefault = (await karya.partsBySlot(slot.id)).some((p) => p.is_default === 1);
+    await karya.addPart({
       karyaId: id,
       kategori,
       mediaPath: saved.path,
@@ -1608,52 +1597,40 @@ export function karyaAdminController(db: Db) {
   });
 
   // POST /studio/karya/:id/parts/:pid/delete — remove one part
-  app.post("/karya/:id/parts/:pid/delete", requireAuth(db), (c) => {
+  app.post("/karya/:id/parts/:pid/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    const part = karya.findPart(c.req.param("pid")!);
+    const part = await karya.findPart(c.req.param("pid")!);
     if (!part) {
       flashError(c, "Part not found.");
       return redirect(c, `/studio/karya/${id}`);
     }
-    karya.deletePart(part.id);
-    try {
-      unlinkSync(part.media_path);
-    } catch {
-      // file already gone — ignore
-    }
+    await karya.deletePart(part.id);
+    await removeUpload(part.media_path);
     flashSuccess(c, "Part deleted.");
     return redirect(c, `/studio/karya/${id}`);
   });
 
   // POST /studio/karya/:id/delete — remove work + all part files
-  app.post("/karya/:id/delete", requireAuth(db), (c) => {
+  app.post("/karya/:id/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item || !isOwner(item, c.get("userId") as string)) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/publications");
     }
-    for (const p of karya.parts(id)) {
-      try {
-        unlinkSync(p.media_path);
-      } catch {
-        // ignore
-      }
+    for (const p of await karya.parts(id)) {
+      await removeUpload(p.media_path);
     }
-    for (const a of karya.assets(id)) {
-      try {
-        unlinkSync(a.media_path);
-      } catch {
-        // ignore
-      }
+    for (const a of await karya.assets(id)) {
+      await removeUpload(a.media_path);
     }
-    new CommentModel(db.sqlite!).deleteByKarya(id);
-    karya.delete(id);
+    await new CommentModel(db.driver).deleteByKarya(id);
+    await karya.delete(id);
     flashSuccess(c, "Work deleted.");
     return redirect(c, "/studio/publications");
   });
@@ -1668,85 +1645,80 @@ export function karyaAdminController(db: Db) {
 export function karyaPublicController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  if (!db.sqlite) {
-    app.all("*", (c) => c.text("supabase mode not implemented", 501));
-    return app;
+  const karya = new KaryaModel(db.driver);
+  const comments = new CommentModel(db.driver);
+
+  /** Vector master document + its slot/variant map for a karya (null if empty). */
+  async function masterDocument(karyaId: string, chosen: Record<string, string> = {}) {
+    const slots = await karya.slots(karyaId);
+    const parts = (await karya.parts(karyaId)).filter((part) => part.svg_markup);
+    const order = new Map(slots.map((slot, index) => [slot.id, { slot, index }]));
+    const components: SvgComponent[] = [];
+    for (const part of parts) {
+      const entry = part.slot_id ? order.get(part.slot_id) : undefined;
+      if (!entry) continue;
+      components.push({
+        slot: entry.slot.slot_key,
+        // The markup already carries the variant name it was wrapped with;
+        // reading it back keeps the tray, the URL and the thumbnails in sync.
+        part: markupPartName(part.svg_markup!) ?? vectorPartName(part),
+        markup: part.svg_markup!,
+      });
+    }
+    // Document order = drawing order (z-index), then upload order inside a slot.
+    components.sort((a, b) => {
+      const left = slots.findIndex((slot) => slot.slot_key === a.slot);
+      const right = slots.findIndex((slot) => slot.slot_key === b.slot);
+      return left - right;
+    });
+    if (components.length === 0) return null;
+    const master = buildMasterSvg(await karya.viewBox(karyaId), components);
+    return {
+      master,
+      svg: selectVariants(master, chosen),
+      slots: componentSlots(master),
+      parts: componentParts(master),
+    };
   }
 
-  const karya = new KaryaModel(db.sqlite);
-  const comments = new CommentModel(db.sqlite);
-
-    /** Vector master document + its slot/variant map for a karya (null if empty). */
-    function masterDocument(karyaId: string, chosen: Record<string, string> = {}) {
-      const slots = karya.slots(karyaId);
-      const parts = karya.parts(karyaId).filter((part) => part.svg_markup);
-      const order = new Map(slots.map((slot, index) => [slot.id, { slot, index }]));
-      const components: SvgComponent[] = [];
-      for (const part of parts) {
-        const entry = part.slot_id ? order.get(part.slot_id) : undefined;
-        if (!entry) continue;
-        components.push({
-          slot: entry.slot.slot_key,
-          // The markup already carries the variant name it was wrapped with;
-          // reading it back keeps the tray, the URL and the thumbnails in sync.
-          part: markupPartName(part.svg_markup!) ?? vectorPartName(part),
-          markup: part.svg_markup!,
-        });
-      }
-      // Document order = drawing order (z-index), then upload order inside a slot.
-      components.sort((a, b) => {
-        const left = slots.findIndex((slot) => slot.slot_key === a.slot);
-        const right = slots.findIndex((slot) => slot.slot_key === b.slot);
-        return left - right;
-      });
-      if (components.length === 0) return null;
-      const master = buildMasterSvg(karya.viewBox(karyaId), components);
-      return {
-        master,
-        svg: selectVariants(master, chosen),
-        slots: componentSlots(master),
-        parts: componentParts(master),
-      };
-    }
-
   // GET /karya/:id — public detail + customizer
-  app.get("/karya/:id", (c) => {
-    const item = karya.findById(c.req.param("id")!);
+  app.get("/karya/:id", async (c) => {
+    const item = await karya.findById(c.req.param("id")!);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/");
     }
     // Moderation: a taken-down work is invisible unless you own it (you get a
     // banner) or you are an admin reviewing it.
-    const viewer = getUserId(c, db);
+    const viewer = await getUserId(c, db);
     const viewerIsOwner = viewer === item.user_id;
-    const viewerIsAdmin = viewer ? new UserModel(db.sqlite!).isAdmin(viewer) : false;
+    const viewerIsAdmin = viewer ? await new UserModel(db.driver).isAdmin(viewer) : false;
     if ((item as { status?: string }).status === "taken_down" && !viewerIsOwner && !viewerIsAdmin) {
       flashError(c, "This work is not available.");
       return redirect(c, "/");
     }
     const user = c.get("user" as never) as { id: string } | null;
-    const like_count = karya.likeCount(item.id);
-    const liked = user ? karya.hasLiked(item.id, user.id) : false;
+    const like_count = await karya.likeCount(item.id);
+    const liked = user ? await karya.hasLiked(item.id, user.id) : false;
 
     if (item.tipe === "3d") {
       return view(c, "homepage/karya-3d", {
         karya: { ...item, like_count, liked },
-        assets: karya.assets(item.id),
+        assets: await karya.assets(item.id),
       });
     }
 
-    const parts = karya.parts(item.id);
-    const slots = karya.slots(item.id);
+    const parts = await karya.parts(item.id);
+    const slots = await karya.slots(item.id);
     const canvas = parseViewBox(item.view_box);
 
     // Vector mode: one document draws everything, chosen variants included.
-    if (karya.renderMode(item.id) === "vector") {
+    if ((await karya.renderMode(item.id)) === "vector") {
       const chosen: Record<string, string> = {};
       for (const [slot, value] of Object.entries(c.req.queries() ?? {})) {
         if (value?.[0]) chosen[slot] = value[0];
       }
-      const doc = masterDocument(item.id, chosen);
+      const doc = await masterDocument(item.id, chosen);
       if (doc) {
         // One framed thumbnail per variant, so the tray shows the object instead
         // of a label (same idea as Blush's swatch boxes).
@@ -1773,7 +1745,7 @@ export function karyaPublicController(db: Db) {
           variants: doc.parts,
           previews,
           chosen,
-          comments: comments.byKarya(item.id),
+          comments: await comments.byKarya(item.id),
         });
       }
     }
@@ -1801,14 +1773,14 @@ export function karyaPublicController(db: Db) {
       layers: layersFor(parts, slots, canvas),
       groups: slotGroups(parts, slots),
       tray,
-      comments: comments.byKarya(item.id),
+      comments: await comments.byKarya(item.id),
     });
   });
 
   // POST /karya/:id/comments — add a comment
   app.post("/karya/:id/comments", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    if (!karya.findById(id)) {
+    if (!(await karya.findById(id))) {
       flashError(c, "Work not found.");
       return redirect(c, "/");
     }
@@ -1822,20 +1794,20 @@ export function karyaPublicController(db: Db) {
       flashError(c, "Comment is too long (max 1000 characters).");
       return redirect(c, `/karya/${id}`);
     }
-    comments.create(id, c.get("userId") as string, text);
+    await comments.create(id, c.get("userId") as string, text);
     flashSuccess(c, "Comment posted.");
     return redirect(c, `/karya/${id}`);
   });
 
   // POST /karya/:id/comments/:cid/delete — author or karya owner
-  app.post("/karya/:id/comments/:cid/delete", requireAuth(db), (c) => {
+  app.post("/karya/:id/comments/:cid/delete", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/");
     }
-    const comment = comments.findById(c.req.param("cid")!);
+    const comment = await comments.findById(c.req.param("cid")!);
     if (!comment || comment.karya_id !== id) {
       flashError(c, "Comment not found.");
       return redirect(c, `/karya/${id}`);
@@ -1845,19 +1817,19 @@ export function karyaPublicController(db: Db) {
       flashError(c, "You cannot delete this comment.");
       return redirect(c, `/karya/${id}`);
     }
-    comments.delete(comment.id);
+    await comments.delete(comment.id);
     flashSuccess(c, "Comment deleted.");
     return redirect(c, `/karya/${id}`);
   });
 
   // POST /karya/:id/like — toggle like
-  app.post("/karya/:id/like", requireAuth(db), (c) => {
+  app.post("/karya/:id/like", requireAuth(db), async (c) => {
     const id = c.req.param("id")!;
-    if (!karya.findById(id)) {
+    if (!(await karya.findById(id))) {
       flashError(c, "Work not found.");
       return redirect(c, "/");
     }
-    karya.toggleLike(id, c.get("userId") as string);
+    await karya.toggleLike(id, c.get("userId") as string);
     return redirect(c, `/karya/${id}`);
   });
 

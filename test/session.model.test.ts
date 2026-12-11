@@ -3,50 +3,50 @@ import { SessionModel } from "../src/models/session.model";
 import { createTestDb } from "./helpers";
 
 describe("SessionModel", () => {
-  test("create lalu findBySid mengembalikan userId", () => {
-    const db = createTestDb();
+  test("create lalu findBySid mengembalikan userId", async () => {
+    const db = await createTestDb();
     const sessions = new SessionModel(db);
 
-    const sid = sessions.create("user-1");
-    expect(sessions.findBySid(sid)).toBe("user-1");
+    const sid = await sessions.create("user-1");
+    expect(await sessions.findBySid(sid)).toBe("user-1");
   });
 
-  test("findBySid mengembalikan null untuk sid tidak dikenal", () => {
-    const db = createTestDb();
+  test("findBySid mengembalikan null untuk sid tidak dikenal", async () => {
+    const db = await createTestDb();
     const sessions = new SessionModel(db);
 
-    expect(sessions.findBySid("sid-ngasal")).toBeNull();
+    expect(await sessions.findBySid("sid-ngasal")).toBeNull();
   });
 
-  test("delete menghapus session", () => {
-    const db = createTestDb();
+  test("delete menghapus session", async () => {
+    const db = await createTestDb();
     const sessions = new SessionModel(db);
 
-    const sid = sessions.create("user-1");
-    sessions.delete(sid);
-    expect(sessions.findBySid(sid)).toBeNull();
+    const sid = await sessions.create("user-1");
+    await sessions.delete(sid);
+    expect(await sessions.findBySid(sid)).toBeNull();
   });
 
-  test("session kedaluwarsa tidak ditemukan", () => {
-    const db = createTestDb();
+  test("session kedaluwarsa tidak ditemukan", async () => {
+    const db = await createTestDb();
     const sessions = new SessionModel(db);
 
-    const sid = sessions.create("user-1");
+    const sid = await sessions.create("user-1");
     // Backdate past the TTL
-    db.query("UPDATE sessions SET created_at = datetime('now', '-8 days') WHERE id = ?").run(sid);
-    expect(sessions.findBySid(sid)).toBeNull();
+    await db.run("UPDATE sessions SET created_at = datetime('now', '-8 days') WHERE id = ?", [sid]);
+    expect(await sessions.findBySid(sid)).toBeNull();
   });
 
-  test("create membuang session kedaluwarsa", () => {
-    const db = createTestDb();
+  test("create membuang session kedaluwarsa", async () => {
+    const db = await createTestDb();
     const sessions = new SessionModel(db);
 
-    const old = sessions.create("user-1");
-    db.query("UPDATE sessions SET created_at = datetime('now', '-8 days') WHERE id = ?").run(old);
+    const old = await sessions.create("user-1");
+    await db.run("UPDATE sessions SET created_at = datetime('now', '-8 days') WHERE id = ?", [old]);
 
-    sessions.create("user-2");
-    const count = db.query("SELECT COUNT(*) AS n FROM sessions").get() as { n: number };
+    await sessions.create("user-2");
+    const count = (await db.get("SELECT COUNT(*) AS n FROM sessions")) as { n: number };
     expect(count.n).toBe(1);
-    expect(sessions.findBySid(old)).toBeNull();
+    expect(await sessions.findBySid(old)).toBeNull();
   });
 });

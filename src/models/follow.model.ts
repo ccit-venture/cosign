@@ -1,59 +1,63 @@
-import type { Database } from "bun:sqlite";
+import type { SqlDriver } from "../data/types";
 
 /** Model: follows table — social graph + personal feed. */
 export class FollowModel {
-  constructor(private db: Database) {}
+  constructor(private db: SqlDriver) {}
 
   /** Whether followerId follows followeeId. */
-  isFollowing(followerId: string, followeeId: string): boolean {
-    return !!this.db
-      .query("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?")
-      .get(followerId, followeeId);
+  async isFollowing(followerId: string, followeeId: string): Promise<boolean> {
+    return !!(await this.db.get(
+      "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?",
+      [followerId, followeeId]
+    ));
   }
 
   /** Toggle follow: return true if now following, false if unfollowed. */
-  toggle(followerId: string, followeeId: string): boolean {
-    if (this.isFollowing(followerId, followeeId)) {
-      this.db
-        .query("DELETE FROM follows WHERE follower_id = ? AND followee_id = ?")
-        .run(followerId, followeeId);
+  async toggle(followerId: string, followeeId: string): Promise<boolean> {
+    if (await this.isFollowing(followerId, followeeId)) {
+      await this.db.run("DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", [
+        followerId,
+        followeeId,
+      ]);
       return false;
     }
-    this.db
-      .query("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)")
-      .run(followerId, followeeId);
+    await this.db.run("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", [
+      followerId,
+      followeeId,
+    ]);
     return true;
   }
 
   /** Number of users following this user. */
-  followerCount(userId: string): number {
-    const row = this.db
-      .query("SELECT COUNT(*) AS n FROM follows WHERE followee_id = ?")
-      .get(userId) as { n: number };
-    return row.n;
+  async followerCount(userId: string): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM follows WHERE followee_id = ?",
+      [userId]
+    );
+    return row?.n ?? 0;
   }
 
   /** Number of users this user follows. */
-  followingCount(userId: string): number {
-    const row = this.db
-      .query("SELECT COUNT(*) AS n FROM follows WHERE follower_id = ?")
-      .get(userId) as { n: number };
-    return row.n;
+  async followingCount(userId: string): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM follows WHERE follower_id = ?",
+      [userId]
+    );
+    return row?.n ?? 0;
   }
 
   /** Works from active creators the user follows, newest first. */
-  feed(userId: string) {
-    return this.db
-      .query(
-        `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
+  async feed(userId: string): Promise<Record<string, unknown>[]> {
+    return await this.db.all<Record<string, unknown>>(
+      `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM follows f
          JOIN karya k ON k.user_id = f.followee_id
          JOIN users u ON u.id = k.user_id
          LEFT JOIN likes l ON l.karya_id = k.id
          WHERE f.follower_id = ? AND k.status = 'published' AND u.status = 'active'
          GROUP BY k.id
-         ORDER BY k.created_at DESC`
-      )
-      .all(userId);
+         ORDER BY k.created_at DESC`,
+      [userId]
+    );
   }
 }

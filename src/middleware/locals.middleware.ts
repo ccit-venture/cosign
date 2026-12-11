@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import type { AppEnv } from "../view";
 import { UserModel, type PublicUser } from "../models/user.model";
 import { getUserId } from "./auth.middleware";
@@ -17,9 +17,9 @@ export function injectLocals(db: Db) {
       return next();
     }
     let user: PublicUser | null = null;
-    const userId = getUserId(c, db);
-    if (userId && db.sqlite) {
-      user = new UserModel(db.sqlite).findPublic(userId);
+    const userId = await getUserId(c, db);
+    if (userId) {
+      user = await new UserModel(db.driver).findPublic(userId);
     }
     const flash: Flash = consumeFlash(c);
     c.set("user", user);

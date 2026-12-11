@@ -15,7 +15,7 @@ const SCRIPT = readFileSync("public/studio-canvas.js", "utf8");
 const png = (name: string) => new File([new Uint8Array(33)], name, { type: "image/png" });
 
 async function mountBuilder(variants = 2) {
-  const app = createTestApp();
+  const app = await createTestApp();
   const cookie = await registerUser(app);
   const create = await app.request("/studio/publications", {
     method: "POST",

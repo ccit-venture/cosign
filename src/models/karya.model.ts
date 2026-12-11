@@ -1,5 +1,4 @@
-import { randomUUID } from "crypto";
-import type { Database } from "bun:sqlite";
+import type { SqlDriver } from "../data/types";
 
 export type KaryaPart = {
   id: string;
@@ -47,10 +46,10 @@ export type KaryaAsset = {
 
 /** Model: karya + karya_parts + likes. */
 export class KaryaModel {
-  constructor(private db: Database) {}
+  constructor(private db: SqlDriver) {}
 
   /** List published karya from active creators (explore), optional filter/search/sort. */
-  list(kategori?: string, q?: string, sort?: string) {
+  async list(kategori?: string, q?: string, sort?: string) {
     // Moderation: taken-down works and suspended authors never hit the explore page.
     const where: string[] = ["k.status = 'published'", "u.status = 'active'"];
     const params: string[] = [];
@@ -70,47 +69,44 @@ export class KaryaModel {
         : sort === "oldest"
           ? "ORDER BY k.created_at ASC"
           : "ORDER BY k.created_at DESC";
-    return this.db
-      .query(
-        `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
+    return await this.db.all(
+      `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM karya k
          JOIN users u ON u.id = k.user_id
          LEFT JOIN likes l ON l.karya_id = k.id
          ${whereSql}
          GROUP BY k.id
-         ${orderSql}`
-      )
-      .all(...params);
+         ${orderSql}`,
+      params
+    );
   }
 
   /** List karya owned by one user (includes username + like count for public cards). */
-  byUser(userId: string) {
-    return this.db
-      .query(
-        `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
+  async byUser(userId: string) {
+    return await this.db.all(
+      `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM karya k
          JOIN users u ON u.id = k.user_id
          LEFT JOIN likes l ON l.karya_id = k.id
          WHERE k.user_id = ?
          GROUP BY k.id
-         ORDER BY k.created_at DESC`
-      )
-      .all(userId);
+         ORDER BY k.created_at DESC`,
+      [userId]
+    );
   }
 
   /** List published karya of one user (public profile page). */
-  byUserPublic(userId: string) {
-    return this.db
-      .query(
-        `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
+  async byUserPublic(userId: string) {
+    return await this.db.all(
+      `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM karya k
          JOIN users u ON u.id = k.user_id
          LEFT JOIN likes l ON l.karya_id = k.id
          WHERE k.user_id = ? AND k.status = 'published'
          GROUP BY k.id
-         ORDER BY k.created_at DESC`
-      )
-      .all(userId);
+         ORDER BY k.created_at DESC`,
+      [userId]
+    );
   }
 
   /** Shared WHERE builder for the admin list + count (keeps them in sync). */
@@ -129,28 +125,30 @@ export class KaryaModel {
   }
 
   /** Admin list: every karya regardless of status, with author + like count. */
-  listForAdmin(filter?: { status?: string; q?: string }) {
+  async listForAdmin(filter?: { status?: string; q?: string }) {
     const { whereSql, params } = this.adminFilter(filter);
-    return this.db
-      .query(
-        `SELECT k.*, u.username, u.status AS author_status,
+    return await this.db.all<Record<string, unknown>>(
+      `SELECT k.*, u.username, u.status AS author_status,
                 COUNT(l.user_id) AS like_count
          FROM karya k
          JOIN users u ON u.id = k.user_id
          LEFT JOIN likes l ON l.karya_id = k.id
          ${whereSql}
          GROUP BY k.id
-         ORDER BY k.created_at DESC`
-      )
-      .all(...params) as Array<Record<string, unknown>>;
+         ORDER BY k.created_at DESC`,
+      params
+    );
   }
 
   /** Same as listForAdmin but paginated (admin works table). */
-  listForAdminPage(filter: { status?: string; q?: string }, limit: number, offset: number) {
+  async listForAdminPage(
+    filter: { status?: string; q?: string },
+    limit: number,
+    offset: number
+  ) {
     const { whereSql, params } = this.adminFilter(filter);
-    return this.db
-      .query(
-        `SELECT k.*, u.username, u.status AS author_status,
+    return await this.db.all<Record<string, unknown>>(
+      `SELECT k.*, u.username, u.status AS author_status,
                 COUNT(l.user_id) AS like_count
          FROM karya k
          JOIN users u ON u.id = k.user_id
@@ -158,140 +156,141 @@ export class KaryaModel {
          ${whereSql}
          GROUP BY k.id
          ORDER BY k.created_at DESC
-         LIMIT ? OFFSET ?`
-      )
-      .all(...params, limit, offset) as Array<Record<string, unknown>>;
+         LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
   }
 
   /** Total rows matching the admin filter (for the pager). */
-  countForAdmin(filter?: { status?: string; q?: string }): number {
+  async countForAdmin(filter?: { status?: string; q?: string }): Promise<number> {
     const { whereSql, params } = this.adminFilter(filter);
-    const row = this.db
-      .query(
-        `SELECT COUNT(*) AS n
+    const row = await this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n
          FROM karya k
          JOIN users u ON u.id = k.user_id
-         ${whereSql}`
-      )
-      .get(...params) as { n: number } | null;
+         ${whereSql}`,
+      params
+    );
     return row?.n ?? 0;
   }
 
   /** Soft delete: hide a work from the public site but keep the data. */
-  takedown(id: string, adminId: string, reason: string) {
-    this.db
-      .query(
-        "UPDATE karya SET status = 'taken_down', takedown_reason = ?, takedown_by = ?, takedown_at = datetime('now') WHERE id = ?"
-      )
-      .run(reason || null, adminId, id);
+  async takedown(id: string, adminId: string, reason: string): Promise<void> {
+    await this.db.run(
+      "UPDATE karya SET status = 'taken_down', takedown_reason = ?, takedown_by = ?, takedown_at = datetime('now') WHERE id = ?",
+      [reason || null, adminId, id]
+    );
   }
 
   /** Undo a takedown. */
-  restore(id: string) {
-    this.db
-      .query(
-        "UPDATE karya SET status = 'published', takedown_reason = NULL, takedown_by = NULL, takedown_at = NULL WHERE id = ?"
-      )
-      .run(id);
+  async restore(id: string): Promise<void> {
+    await this.db.run(
+      "UPDATE karya SET status = 'published', takedown_reason = NULL, takedown_by = NULL, takedown_at = NULL WHERE id = ?",
+      [id]
+    );
   }
 
   /** Find one karya by id. */
-  findById(id: string) {
-    return this.db
-      .query("SELECT k.*, u.username FROM karya k JOIN users u ON u.id = k.user_id WHERE k.id = ?")
-      .get(id) as
-      | {
-          id: string;
-          user_id: string;
-          judul: string;
-          deskripsi: string | null;
-          kategori: string | null;
-          tipe: string;
-          view_box: string;
-          render_mode: RenderMode;
-          username: string;
-        }
-      | null;
+  async findById(id: string) {
+    return await this.db.get<{
+      id: string;
+      user_id: string;
+      judul: string;
+      deskripsi: string | null;
+      kategori: string | null;
+      tipe: string;
+      view_box: string;
+      render_mode: RenderMode;
+      username: string;
+    }>("SELECT k.*, u.username FROM karya k JOIN users u ON u.id = k.user_id WHERE k.id = ?", [
+      id,
+    ]);
   }
 
   /** Canvas/viewBox of a karya (falls back to 3:4). */
-  viewBox(karyaId: string): string {
-    const row = this.db.query("SELECT view_box FROM karya WHERE id = ?").get(karyaId) as
-      | { view_box: string | null }
-      | null;
+  async viewBox(karyaId: string): Promise<string> {
+    const row = await this.db.get<{ view_box: string | null }>(
+      "SELECT view_box FROM karya WHERE id = ?",
+      [karyaId]
+    );
     return row?.view_box || "0 0 900 1200";
   }
 
   /** How this karya is composed ("canvas" | "vector"). */
-  renderMode(karyaId: string): RenderMode {
-    const row = this.db.query("SELECT render_mode FROM karya WHERE id = ?").get(karyaId) as
-      | { render_mode: string | null }
-      | null;
+  async renderMode(karyaId: string): Promise<RenderMode> {
+    const row = await this.db.get<{ render_mode: string | null }>(
+      "SELECT render_mode FROM karya WHERE id = ?",
+      [karyaId]
+    );
     return row?.render_mode === "vector" ? "vector" : "canvas";
   }
 
-  setRenderMode(karyaId: string, mode: RenderMode) {
-    this.db.query("UPDATE karya SET render_mode = ? WHERE id = ?").run(mode, karyaId);
+  async setRenderMode(karyaId: string, mode: RenderMode): Promise<void> {
+    await this.db.run("UPDATE karya SET render_mode = ? WHERE id = ?", [mode, karyaId]);
   }
 
   /** Store the canvas ("0 0 W H") a karya's parts are authored against. */
-  setViewBox(karyaId: string, viewBox: string) {
-    this.db.query("UPDATE karya SET view_box = ? WHERE id = ?").run(viewBox, karyaId);
+  async setViewBox(karyaId: string, viewBox: string): Promise<void> {
+    await this.db.run("UPDATE karya SET view_box = ? WHERE id = ?", [viewBox, karyaId]);
   }
 
   /** Create new karya (no media — parts/assets are added separately), return id. */
-  create(data: {
+  async create(data: {
     userId: string;
     judul: string;
     deskripsi: string;
     kategori: string;
     tipe?: string;
-  }): string {
-    const id = randomUUID();
-    this.db
-      .query(
-        "INSERT INTO karya (id, user_id, judul, deskripsi, kategori, tipe) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .run(id, data.userId, data.judul, data.deskripsi, data.kategori, data.tipe ?? "2d");
+  }): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db.run(
+      "INSERT INTO karya (id, user_id, judul, deskripsi, kategori, tipe) VALUES (?, ?, ?, ?, ?, ?)",
+      [id, data.userId, data.judul, data.deskripsi, data.kategori, data.tipe ?? "2d"]
+    );
     return id;
   }
 
   /** Update karya metadata (title, description, category). */
-  update(
+  async update(
     id: string,
     data: { judul: string; deskripsi: string; kategori: string }
-  ) {
-    this.db
-      .query("UPDATE karya SET judul = ?, deskripsi = ?, kategori = ? WHERE id = ?")
-      .run(data.judul, data.deskripsi, data.kategori, id);
+  ): Promise<void> {
+    await this.db.run("UPDATE karya SET judul = ?, deskripsi = ?, kategori = ? WHERE id = ?", [
+      data.judul,
+      data.deskripsi,
+      data.kategori,
+      id,
+    ]);
   }
 
   /** Delete karya. */
-  delete(id: string) {
-    this.db.query("DELETE FROM karya WHERE id = ?").run(id);
+  async delete(id: string): Promise<void> {
+    await this.db.run("DELETE FROM karya WHERE id = ?", [id]);
   }
 
   // --- slots ---
 
   /** Slots of one karya, bottom layer first. */
-  slots(karyaId: string): KaryaSlot[] {
-    return this.db
-      .query("SELECT * FROM karya_slots WHERE karya_id = ? ORDER BY z_index ASC, created_at ASC")
-      .all(karyaId) as KaryaSlot[];
+  async slots(karyaId: string): Promise<KaryaSlot[]> {
+    return await this.db.all<KaryaSlot>(
+      "SELECT * FROM karya_slots WHERE karya_id = ? ORDER BY z_index ASC, created_at ASC",
+      [karyaId]
+    );
   }
 
-  findSlot(slotId: string): KaryaSlot | null {
-    return this.db.query("SELECT * FROM karya_slots WHERE id = ?").get(slotId) as KaryaSlot | null;
+  async findSlot(slotId: string): Promise<KaryaSlot | null> {
+    return await this.db.get<KaryaSlot>("SELECT * FROM karya_slots WHERE id = ?", [slotId]);
   }
 
-  findSlotByKey(karyaId: string, slotKey: string): KaryaSlot | null {
-    return this.db
-      .query("SELECT * FROM karya_slots WHERE karya_id = ? AND slot_key = ?")
-      .get(karyaId, slotKey) as KaryaSlot | null;
+  async findSlotByKey(karyaId: string, slotKey: string): Promise<KaryaSlot | null> {
+    return await this.db.get<KaryaSlot>(
+      "SELECT * FROM karya_slots WHERE karya_id = ? AND slot_key = ?",
+      [karyaId, slotKey]
+    );
   }
 
   /** Create a slot (layer) on a karya, return its id. */
-  addSlot(data: {
+  async addSlot(data: {
     karyaId: string;
     slotKey: string;
     label: string;
@@ -299,14 +298,12 @@ export class KaryaModel {
     swappable?: number;
     anchorX?: number;
     anchorY?: number;
-  }): string {
-    const id = randomUUID();
-    this.db
-      .query(
-        `INSERT INTO karya_slots (id, karya_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+  }): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db.run(
+      `INSERT INTO karya_slots (id, karya_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         id,
         data.karyaId,
         data.slotKey,
@@ -314,13 +311,14 @@ export class KaryaModel {
         data.zIndex ?? 0,
         data.swappable ?? 1,
         data.anchorX ?? 0.5,
-        data.anchorY ?? 0.5
-      );
+        data.anchorY ?? 0.5,
+      ]
+    );
     return id;
   }
 
   /** Update slot metadata (label, z-index, swap policy, mount point). */
-  updateSlot(
+  async updateSlot(
     slotId: string,
     data: {
       label: string;
@@ -330,34 +328,34 @@ export class KaryaModel {
       anchorY: number;
       sizeRatio?: number | null;
     }
-  ) {
-    this.db
-      .query(
-        "UPDATE karya_slots SET label = ?, z_index = ?, swappable = ?, anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?"
-      )
-      .run(
+  ): Promise<void> {
+    await this.db.run(
+      "UPDATE karya_slots SET label = ?, z_index = ?, swappable = ?, anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?",
+      [
         data.label,
         data.zIndex,
         data.swappable,
         data.anchorX,
         data.anchorY,
         data.sizeRatio ?? null,
-        slotId
-      );
+        slotId,
+      ]
+    );
   }
 
   /** Persist a drag/resize from the canvas editor (mount point + layer width). */
-  updateSlotLayout(
+  async updateSlotLayout(
     slotId: string,
     data: { anchorX: number; anchorY: number; sizeRatio: number | null }
-  ) {
-    this.db
-      .query("UPDATE karya_slots SET anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?")
-      .run(data.anchorX, data.anchorY, data.sizeRatio, slotId);
+  ): Promise<void> {
+    await this.db.run(
+      "UPDATE karya_slots SET anchor_x = ?, anchor_y = ?, size_ratio = ? WHERE id = ?",
+      [data.anchorX, data.anchorY, data.sizeRatio, slotId]
+    );
   }
 
-  deleteSlot(slotId: string) {
-    this.db.query("DELETE FROM karya_slots WHERE id = ?").run(slotId);
+  async deleteSlot(slotId: string): Promise<void> {
+    await this.db.run("DELETE FROM karya_slots WHERE id = ?", [slotId]);
   }
 
   /**
@@ -365,37 +363,37 @@ export class KaryaModel {
    * id becomes the frontmost layer and the rest go behind it, spaced by 10 so
    * a manual z-index edit still has room between neighbours.
    */
-  reorderSlots(karyaId: string, idsTopFirst: string[]) {
-    const setZ = this.db.query(
-      "UPDATE karya_slots SET z_index = ? WHERE id = ? AND karya_id = ?"
-    );
-    this.db.transaction(() => {
-      idsTopFirst.forEach((slotId, index) => {
-        setZ.run((idsTopFirst.length - 1 - index) * 10, slotId, karyaId);
-      });
-    })();
+  async reorderSlots(karyaId: string, idsTopFirst: string[]): Promise<void> {
+    await this.db.withTransaction(async () => {
+      for (const [index, slotId] of idsTopFirst.entries()) {
+        await this.db.run(
+          "UPDATE karya_slots SET z_index = ? WHERE id = ? AND karya_id = ?",
+          [(idsTopFirst.length - 1 - index) * 10, slotId, karyaId]
+        );
+      }
+    });
   }
 
   /** Parts attached to one slot, newest first. */
-  partsBySlot(slotId: string): KaryaPart[] {
-    return this.db
-      .query("SELECT * FROM karya_parts WHERE slot_id = ? ORDER BY created_at DESC, rowid DESC")
-      .all(slotId) as KaryaPart[];
+  async partsBySlot(slotId: string): Promise<KaryaPart[]> {
+    return await this.db.all<KaryaPart>(
+      "SELECT * FROM karya_parts WHERE slot_id = ? ORDER BY created_at DESC, rowid DESC",
+      [slotId]
+    );
   }
 
   // --- parts ---
 
   /** List parts of one karya (latest first per kategori). */
-  parts(karyaId: string): KaryaPart[] {
-    return this.db
-      .query(
-        "SELECT * FROM karya_parts WHERE karya_id = ? ORDER BY kategori, created_at DESC, rowid DESC"
-      )
-      .all(karyaId) as KaryaPart[];
+  async parts(karyaId: string): Promise<KaryaPart[]> {
+    return await this.db.all<KaryaPart>(
+      "SELECT * FROM karya_parts WHERE karya_id = ? ORDER BY kategori, created_at DESC, rowid DESC",
+      [karyaId]
+    );
   }
 
   /** Add a part image to a karya, return id. */
-  addPart(data: {
+  async addPart(data: {
     karyaId: string;
     kategori: string;
     mediaPath: string;
@@ -409,22 +407,20 @@ export class KaryaModel {
     isDefault?: boolean;
     sizeOverride?: boolean;
     svgMarkup?: string | null;
-  }): string {
-    const id = randomUUID();
+  }): Promise<string> {
+    const id = crypto.randomUUID();
     if (data.isDefault) {
       // Only one default per slot.
-      this.db
-        .query("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?")
-        .run(data.slotId ?? null);
+      await this.db.run("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?", [
+        data.slotId ?? null,
+      ]);
     }
-    this.db
-      .query(
-        `INSERT INTO karya_parts
+    await this.db.run(
+      `INSERT INTO karya_parts
          (id, karya_id, kategori, media_path, media_type, slot_id, anchor_x, anchor_y,
           width_ratio, natural_w, natural_h, is_default, size_override, svg_markup)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
         id,
         data.karyaId,
         data.kategori,
@@ -438,19 +434,21 @@ export class KaryaModel {
         data.naturalH ?? null,
         data.isDefault ? 1 : 0,
         data.sizeOverride ? 1 : 0,
-        data.svgMarkup ?? null
-      );
+        data.svgMarkup ?? null,
+      ]
+    );
     return id;
   }
 
   /** Mark one part as the slot default (clears the flag on its siblings). */
-  setDefaultPart(slotId: string, partId: string) {
-    this.db.transaction(() => {
-      this.db.query("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?").run(slotId);
-      this.db
-        .query("UPDATE karya_parts SET is_default = 1 WHERE id = ? AND slot_id = ?")
-        .run(partId, slotId);
-    })();
+  async setDefaultPart(slotId: string, partId: string): Promise<void> {
+    await this.db.withTransaction(async () => {
+      await this.db.run("UPDATE karya_parts SET is_default = 0 WHERE slot_id = ?", [slotId]);
+      await this.db.run("UPDATE karya_parts SET is_default = 1 WHERE id = ? AND slot_id = ?", [
+        partId,
+        slotId,
+      ]);
+    });
   }
 
   /**
@@ -458,7 +456,7 @@ export class KaryaModel {
    * `widthRatio: null` clears the per-variant override (the variant follows the
    * slot width again).
    */
-  updatePartBox(
+  async updatePartBox(
     partId: string,
     data: {
       anchorX: number;
@@ -467,153 +465,146 @@ export class KaryaModel {
       /** Defaults to "override" whenever a width is supplied. */
       override?: number;
     }
-  ) {
+  ): Promise<void> {
     const override = data.override ?? (data.widthRatio === null ? 0 : 1);
-    this.db
-      .query(
-        `UPDATE karya_parts SET anchor_x = ?, anchor_y = ?, width_ratio = ?,
-           size_override = ? WHERE id = ?`
-      )
-      .run(data.anchorX, data.anchorY, data.widthRatio, override ? 1 : 0, partId);
+    await this.db.run(
+      `UPDATE karya_parts SET anchor_x = ?, anchor_y = ?, width_ratio = ?,
+           size_override = ? WHERE id = ?`,
+      [data.anchorX, data.anchorY, data.widthRatio, override ? 1 : 0, partId]
+    );
   }
 
   /** Find one part (for delete + file cleanup). */
-  findPart(partId: string): KaryaPart | null {
-    return this.db
-      .query("SELECT * FROM karya_parts WHERE id = ?")
-      .get(partId) as KaryaPart | null;
+  async findPart(partId: string): Promise<KaryaPart | null> {
+    return await this.db.get<KaryaPart>("SELECT * FROM karya_parts WHERE id = ?", [partId]);
   }
 
   /** Delete one part. */
-  deletePart(partId: string) {
-    this.db.query("DELETE FROM karya_parts WHERE id = ?").run(partId);
+  async deletePart(partId: string): Promise<void> {
+    await this.db.run("DELETE FROM karya_parts WHERE id = ?", [partId]);
   }
 
   // --- 3D assets ---
 
   /** List 3D assets of one karya (newest first). */
-  assets(karyaId: string): KaryaAsset[] {
-    return this.db
-      .query("SELECT * FROM karya_assets WHERE karya_id = ? ORDER BY created_at DESC, id DESC")
-      .all(karyaId) as KaryaAsset[];
+  async assets(karyaId: string): Promise<KaryaAsset[]> {
+    return await this.db.all<KaryaAsset>(
+      "SELECT * FROM karya_assets WHERE karya_id = ? ORDER BY created_at DESC, id DESC",
+      [karyaId]
+    );
   }
 
   /** Add a 3D asset to a karya, return id. */
-  addAsset(data: {
+  async addAsset(data: {
     karyaId: string;
     nama: string;
     mediaPath: string;
     mediaType: string;
-  }): string {
-    const id = randomUUID();
-    this.db
-      .query(
-        "INSERT INTO karya_assets (id, karya_id, nama, media_path, media_type) VALUES (?, ?, ?, ?, ?)"
-      )
-      .run(id, data.karyaId, data.nama, data.mediaPath, data.mediaType);
+  }): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db.run(
+      "INSERT INTO karya_assets (id, karya_id, nama, media_path, media_type) VALUES (?, ?, ?, ?, ?)",
+      [id, data.karyaId, data.nama, data.mediaPath, data.mediaType]
+    );
     return id;
   }
 
   /** Find one asset (for delete + file cleanup). */
-  findAsset(assetId: string): KaryaAsset | null {
-    return this.db
-      .query("SELECT * FROM karya_assets WHERE id = ?")
-      .get(assetId) as KaryaAsset | null;
+  async findAsset(assetId: string): Promise<KaryaAsset | null> {
+    return await this.db.get<KaryaAsset>("SELECT * FROM karya_assets WHERE id = ?", [assetId]);
   }
 
   /** Delete one asset. */
-  deleteAsset(assetId: string) {
-    this.db.query("DELETE FROM karya_assets WHERE id = ?").run(assetId);
+  async deleteAsset(assetId: string): Promise<void> {
+    await this.db.run("DELETE FROM karya_assets WHERE id = ?", [assetId]);
   }
 
   // --- likes ---
 
   /** Toggle like: return true if liked, false if unliked. */
-  toggleLike(karyaId: string, userId: string): boolean {
-    const exists = this.db
-      .query("SELECT 1 FROM likes WHERE karya_id = ? AND user_id = ?")
-      .get(karyaId, userId);
+  async toggleLike(karyaId: string, userId: string): Promise<boolean> {
+    const exists = await this.db.get("SELECT 1 FROM likes WHERE karya_id = ? AND user_id = ?", [
+      karyaId,
+      userId,
+    ]);
     if (exists) {
-      this.db
-        .query("DELETE FROM likes WHERE karya_id = ? AND user_id = ?")
-        .run(karyaId, userId);
+      await this.db.run("DELETE FROM likes WHERE karya_id = ? AND user_id = ?", [
+        karyaId,
+        userId,
+      ]);
       return false;
     }
-    this.db
-      .query("INSERT INTO likes (karya_id, user_id) VALUES (?, ?)")
-      .run(karyaId, userId);
+    await this.db.run("INSERT INTO likes (karya_id, user_id) VALUES (?, ?)", [karyaId, userId]);
     return true;
   }
 
   /** Whether a user has liked a karya. */
-  hasLiked(karyaId: string, userId: string): boolean {
-    return !!this.db
-      .query("SELECT 1 FROM likes WHERE karya_id = ? AND user_id = ?")
-      .get(karyaId, userId);
+  async hasLiked(karyaId: string, userId: string): Promise<boolean> {
+    return !!(await this.db.get(
+      "SELECT 1 FROM likes WHERE karya_id = ? AND user_id = ?",
+      [karyaId, userId]
+    ));
   }
 
   /** Number of likes on one karya. */
-  likeCount(karyaId: string): number {
-    const row = this.db
-      .query("SELECT COUNT(*) AS n FROM likes WHERE karya_id = ?")
-      .get(karyaId) as { n: number };
-    return row.n;
+  async likeCount(karyaId: string): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM likes WHERE karya_id = ?",
+      [karyaId]
+    );
+    return row?.n ?? 0;
   }
 
   // --- batch queries (avoid N+1 on list pages) ---
 
   /** Parts for many karya in one query, grouped by karya_id. */
-  partsForMany(karyaIds: string[]): Record<string, KaryaPart[]> {
+  async partsForMany(karyaIds: string[]): Promise<Record<string, KaryaPart[]>> {
     const map: Record<string, KaryaPart[]> = {};
     if (karyaIds.length === 0) return map;
     const placeholders = karyaIds.map(() => "?").join(",");
-    const rows = this.db
-      .query(
-        `SELECT * FROM karya_parts WHERE karya_id IN (${placeholders}) ORDER BY kategori, created_at DESC, rowid DESC`
-      )
-      .all(...karyaIds) as KaryaPart[];
+    const rows = await this.db.all<KaryaPart>(
+      `SELECT * FROM karya_parts WHERE karya_id IN (${placeholders}) ORDER BY kategori, created_at DESC, rowid DESC`,
+      karyaIds
+    );
     for (const p of rows) (map[p.karya_id] ??= []).push(p);
     return map;
   }
 
   /** First (newest) 3D asset per karya in one query, keyed by karya_id. */
-  firstAssetsForMany(karyaIds: string[]): Record<string, KaryaAsset> {
+  async firstAssetsForMany(karyaIds: string[]): Promise<Record<string, KaryaAsset>> {
     const map: Record<string, KaryaAsset> = {};
     if (karyaIds.length === 0) return map;
     const placeholders = karyaIds.map(() => "?").join(",");
-    const rows = this.db
-      .query(
-        `SELECT * FROM karya_assets WHERE karya_id IN (${placeholders}) ORDER BY karya_id, created_at DESC, id DESC`
-      )
-      .all(...karyaIds) as KaryaAsset[];
+    const rows = await this.db.all<KaryaAsset>(
+      `SELECT * FROM karya_assets WHERE karya_id IN (${placeholders}) ORDER BY karya_id, created_at DESC, id DESC`,
+      karyaIds
+    );
     for (const a of rows) if (!map[a.karya_id]) map[a.karya_id] = a;
     return map;
   }
 
   /** 3D asset counts for many karya in one query, keyed by karya_id. */
-  assetCountsForMany(karyaIds: string[]): Record<string, number> {
+  async assetCountsForMany(karyaIds: string[]): Promise<Record<string, number>> {
     const map: Record<string, number> = {};
     if (karyaIds.length === 0) return map;
     const placeholders = karyaIds.map(() => "?").join(",");
-    const rows = this.db
-      .query(
-        `SELECT karya_id, COUNT(*) AS n FROM karya_assets WHERE karya_id IN (${placeholders}) GROUP BY karya_id`
-      )
-      .all(...karyaIds) as { karya_id: string; n: number }[];
+    const rows = await this.db.all<{ karya_id: string; n: number }>(
+      `SELECT karya_id, COUNT(*) AS n FROM karya_assets WHERE karya_id IN (${placeholders}) GROUP BY karya_id`,
+      karyaIds
+    );
     for (const r of rows) map[r.karya_id] = r.n;
     return map;
   }
 
   /** Like counts for many karya in one query, keyed by karya_id. */
-  likeCountsForMany(karyaIds: string[]): Record<string, number> {
+  async likeCountsForMany(karyaIds: string[]): Promise<Record<string, number>> {
     const map: Record<string, number> = {};
     if (karyaIds.length === 0) return map;
     const placeholders = karyaIds.map(() => "?").join(",");
-    const rows = this.db
-      .query(
-        `SELECT karya_id, COUNT(*) AS n FROM likes WHERE karya_id IN (${placeholders}) GROUP BY karya_id`
-      )
-      .all(...karyaIds) as { karya_id: string; n: number }[];
+    const rows = await this.db.all<{ karya_id: string; n: number }>(
+      `SELECT karya_id, COUNT(*) AS n FROM likes WHERE karya_id IN (${placeholders}) GROUP BY karya_id`,
+      karyaIds
+    );
     for (const r of rows) map[r.karya_id] = r.n;
     return map;
   }
