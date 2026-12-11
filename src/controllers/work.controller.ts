@@ -58,7 +58,15 @@ export const CATEGORY_PRESETS: Record<
 const MAX_SLOTS = 12;
 const MAX_VARIANTS = 20;
 const MAX_MULTI_FILES = 10;
-const MAX_MULTI_BODY = MAX_UPLOAD_BODY * 4;
+/**
+ * Body cap for a multi-file upload.
+ *
+ * `parseBody()` buffers the whole request in memory, and a Worker only has
+ * 128 MB — so this stays at ~1.5 files' worth per request instead of the old
+ * `MAX_UPLOAD_BODY * 4` (84 MB), which could OOM the isolate. Ten small files
+ * still fit; ten 20 MB files do not, and are rejected with a clear message.
+ */
+const MAX_MULTI_BODY = MAX_UPLOAD_BODY + MAX_UPLOAD_BODY / 2;
 
 /** "Legs (front)" → "legs-front". Empty when the label has no usable chars. */
 function slugify(raw: unknown): string {
@@ -188,7 +196,10 @@ async function readImageSize(file: File) {
 export const TYPE_LIST = ["2d", "3d"];
 const ASSET_EXTS = ["glb", "gltf", "obj", "fbx", "stl", "usdz"];
 const MAX_ASSET_SIZE = 50 * 1024 * 1024; // 50MB per file
-const MAX_ASSET_BODY = MAX_ASSET_SIZE * 5 + 1024 * 1024; // up to 5 files per submit
+// Cloudflare rejects a request body over 100 MB before the Worker even runs, so
+// a bigger cap here would just be a lie. Memory is the real limit: keep
+// individual 3D assets small (the UI suggests well under 50 MB).
+const MAX_ASSET_BODY = 96 * 1024 * 1024;
 const UPLOAD_DIR = "uploads"; // must stay in sync with serveStatic /uploads/* in app.ts
 
 function isOwner(item: { user_id: string }, userId: string) {
@@ -1603,7 +1614,10 @@ export function workAdminController(db: Db) {
       return redirect(c, "/studio/works");
     }
     const part = await work.findPart(c.req.param("pid")!);
-    if (!part) {
+    // Ownership check has two halves: the work must belong to the caller (done
+    // above) *and* the part must belong to that work — otherwise the owner of
+    // work A could delete a part of work B by putting B's part id in A's URL.
+    if (!part || part.work_id !== id) {
       flashError(c, "Part not found.");
       return redirect(c, `/studio/works/${id}`);
     }

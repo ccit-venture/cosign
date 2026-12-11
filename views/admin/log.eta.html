@@ -87,6 +87,6 @@
         <% }) %>
       </tbody>
     </table>
-    <%~ include("/partials/admin-pagination", { base: "/admin/logs", meta: it.meta, filters: { admin: it.activeAdmin, action: it.activeAction } }) %>
+    <%~ include("/partials/pagination", { base: "/admin/logs", meta: it.meta, filters: { admin: it.activeAdmin, action: it.activeAction } }) %>
   </div>
 <% } %>

@@ -47,7 +47,13 @@ export class FollowModel {
   }
 
   /** Works from active creators the user follows, newest first. */
-  async feed(userId: string): Promise<Record<string, unknown>[]> {
+  async feed(
+    userId: string,
+    page?: number,
+    perPage = 24
+  ): Promise<Record<string, unknown>[]> {
+    const limitSql = page ? "LIMIT ? OFFSET ?" : "";
+    const args = page ? [userId, perPage, (page - 1) * perPage] : [userId];
     return await this.db.all<Record<string, unknown>>(
       `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM follows f
@@ -56,8 +62,22 @@ export class FollowModel {
          LEFT JOIN likes l ON l.work_id = k.id
          WHERE f.follower_id = ? AND k.status = 'published' AND u.status = 'active'
          GROUP BY k.id
-         ORDER BY k.created_at DESC`,
+         ORDER BY k.created_at DESC
+         ${limitSql}`,
+      args
+    );
+  }
+
+  /** Total rows `feed()` would return for the same user (for the pager). */
+  async countFeed(userId: string): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n
+         FROM follows f
+         JOIN works k ON k.user_id = f.followee_id
+         JOIN users u ON u.id = k.user_id
+         WHERE f.follower_id = ? AND k.status = 'published' AND u.status = 'active'`,
       [userId]
     );
+    return Number(row?.n ?? 0);
   }
 }

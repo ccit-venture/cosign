@@ -41,4 +41,10 @@
       <%~ include("/partials/work-card", { k: k }) %>
     <% }) %>
   </div>
+
+  <% if (it.meta && it.meta.pages > 1) { %>
+    <div class="mt-8 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+      <%~ include("/partials/pagination", { base: "/feed", meta: it.meta, filters: {} }) %>
+    </div>
+  <% } %>
 <% } %>

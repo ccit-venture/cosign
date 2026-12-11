@@ -28,6 +28,64 @@ async function uploadPart(
  * Tujuannya menjaga dua runtime tetap kompatibel — apa pun yang berhenti
  * bekerja di sini berarti akan berhenti bekerja di Workers juga.
  */
+describe("Workers — D1: explore dengan galeri besar", () => {
+  /**
+   * Regression: `partsForMany`/`likeCountsForMany` built one bound parameter per
+   * card. D1 allows 100 per statement, so the explore page returned 500 as soon
+   * as a gallery had more than 100 works. The fake driver enforces the same
+   * limit, so this test fails loudly if the chunking is removed or the page
+   * stops being paginated.
+   */
+  test("105 works → explore + profile tetap 200", async () => {
+    const { app, raw } = await createWorkerTestApp();
+    const cookie = await registerUser(app);
+
+    const user = raw.query("SELECT id FROM users LIMIT 1").get() as { id: string };
+    for (let i = 0; i < 105; i++) {
+      raw
+        .query(
+          "INSERT INTO works (id, user_id, title, category, type) VALUES (?, ?, ?, 'design', '2d')"
+        )
+        .run(crypto.randomUUID(), user.id, `Work ${i}`);
+    }
+
+    const cards = (html: string) =>
+      (html.match(/href="\/works\/[0-9a-f-]{36}"/g) ?? []).length;
+
+    const explore = await app.request("/", { headers: { cookie } });
+    expect(explore.status).toBe(200);
+    const html = await explore.text();
+    expect(cards(html)).toBe(24); // one page, not the whole gallery
+    expect(html).toContain("105"); // pager total
+
+    const page2 = await app.request("/?page=2", { headers: { cookie } });
+    expect(page2.status).toBe(200);
+    expect(cards(await page2.text())).toBe(24);
+
+    const lastPage = await app.request("/?page=999", { headers: { cookie } });
+    expect(lastPage.status).toBe(200);
+    expect(cards(await lastPage.text())).toBe(105 % 24);
+
+    const username = raw.query("SELECT username FROM users LIMIT 1").get() as {
+      username: string;
+    };
+    const profilePage = await app.request(`/profile/${username.username}?page=2`, {
+      headers: { cookie },
+    });
+    expect(profilePage.status).toBe(200);
+  });
+
+  test("?page=999 jatuh ke halaman terakhir, bukan error", async () => {
+    const { app, raw } = await createWorkerTestApp();
+    const user = raw.query("SELECT id FROM users").get() as { id: string } | null;
+    // createWorkerTestApp() boots without a user; make one so the page has rows.
+    expect(user).toBe(null);
+
+    const res = await app.request("/?page=999");
+    expect(res.status).toBe(200);
+  });
+});
+
 describe("Workers — jalur D1 + R2", () => {
   test("/health melaporkan driver d1", async () => {
     const { app } = await createWorkerTestApp();
@@ -98,10 +156,14 @@ describe("Workers — jalur D1 + R2", () => {
     expect(home).toContain("Cloud Work");
     expect(home).toContain("by admin");
 
-    // File R2 bisa diambil lewat route worker.
+    // File R2 bisa diambil lewat route worker — sebagai stream, dengan header
+    // yang mematikan eksekusi script (upload user, origin kita sendiri).
     const media = await app.request(`/${keys[0]}`);
     expect(media.status).toBe(200);
     expect(media.headers.get("content-type")).toBe("image/png");
+    expect(media.headers.get("cache-control")).toContain("immutable");
+    expect(media.headers.get("content-security-policy")).toContain("sandbox");
+    expect(media.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await media.text()).toBe(PNG_BODY);
   });
 

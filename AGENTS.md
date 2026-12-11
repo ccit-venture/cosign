@@ -149,6 +149,37 @@ di UI boleh, tapi tidak ada nama teknis berbahasa Indonesia.
   hilang. Untuk D1 yang sudah terlanjur dibuat, `migrations/d1/0001_init.sql`
   berubah: buat ulang database D1-nya (pre-beta belum ada data produksi).
 
+### Query & batas D1 (kritis!)
+
+D1 (SQLite serverless) punya batas keras yang tidak muncul di `bun:sqlite`:
+**100 bound parameter per query**, 50 query per invocation (Free), dan tidak
+ada transaksi interaktif.
+
+- **Semua list publik wajib paginasi** (`PER_PAGE` di `work.model.ts` + `meta`
+  dari `src/pagination.ts`, render `/partials/pagination`). Daftar tanpa
+  `LIMIT` bikin `IN (?,…)` tumbuh melebihi 100 parameter → D1 melempar
+  `too many SQL variables` → halaman 500 (pernah terjadi di explore).
+- **Query batch (`partsForMany`, `likeCountsForMany`, `firstAssetsForMany`,
+  `assetCountsForMany`) memotong id per 90.** Jangan menghapus `chunks()`.
+- `test/support/d1-sqlite.ts` meniru batas 100 parameter itu, jadi test akan
+  gagal kalau chunking/paginasi dihapus.
+- `withTransaction()` di D1 = satu `batch()` atomik: tulisan ditampung dulu.
+  Di dalam blok itu **jangan** membaca data yang baru ditulis (belum ada) dan
+  jangan mengandalkan `run().changes`.
+- Semua tulisan yang menghapus entitas harus menghapus baris turunannya
+  (`WorkModel.delete()`); skema ini tidak memakai foreign key.
+
+### Upload & media (kritis!)
+
+- Ekstensi file **dari MIME type**, bukan nama file (`saveImage()`), supaya
+  upload bernama `evil.html` tidak pernah tersimpan sebagai `.html`.
+- `/uploads/*` disajikan `src/media-route.ts` dengan `Cache-Control: immutable`,
+  `X-Content-Type-Options: nosniff`, dan `CSP: default-src 'none'; …; sandbox`
+  (SVG adalah dokumen yang bisa membawa script).
+- `parseBody()` menahan seluruh body di memori Worker (128 MB):
+  `MAX_MULTI_BODY` sengaja kecil dan `MAX_ASSET_BODY` dibatasi limit request
+  Cloudflare (100 MB). Jangan menaikkannya tanpa mengukur memori.
+
 ### Routing (kritis!)
 
 - `workAdminController` di-mount di `/studio` → internal path **relatif**

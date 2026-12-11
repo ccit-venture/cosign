@@ -1185,7 +1185,7 @@ describe("Web — regression (bug #16 coverage)", () => {
     });
   });
 
-  test.skip("bug #2: owner of work A cannot delete a part belonging to work B", async () => {
+  test("bug #2: owner of work A cannot delete a part belonging to work B", async () => {
     const app = await createTestApp();
     const attacker = await registerUser(app, "attacker");
     const victim = await registerUser(app, "victim");
@@ -1212,7 +1212,7 @@ describe("Web — regression (bug #16 coverage)", () => {
     }
   });
 
-  test.skip("bug #1: upload extension comes from MIME, not filename", async () => {
+  test("bug #1: upload extension comes from MIME, not filename", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
     const before = new Set(readdirSync("uploads"));
@@ -1225,13 +1225,40 @@ describe("Web — regression (bug #16 coverage)", () => {
     const workId = create.headers.get("location")!.split("/").pop()!;
 
     // Declared image/png, named evil.html → must NOT be stored as .html.
-    const evil = new File(["<script>alert(1)</script>"], "evil.html", { type: "image/png" });
-    await uploadPart(app, cookie, workId, "head", evil);
+    // Built by hand: `FormData`/`File` in Bun derive the part's Content-Type
+    // from the filename, which would hide the very lie we are testing.
+    const boundary = "----cosign-test-boundary";
+    const body = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="category"',
+      "",
+      "head",
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="media"; filename="evil.html"',
+      "Content-Type: image/png",
+      "",
+      "<script>alert(1)</script>",
+      `--${boundary}--`,
+      "",
+    ].join("\r\n");
+
+    await app.request(`/studio/works/${workId}/parts`, {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: "http://localhost:3000",
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      body,
+    });
 
     const created = readdirSync("uploads").filter((f) => !before.has(f));
-    expect(created.length).toBe(1);
-    expect(created[0].endsWith(".html")).toBe(false);
-    expect(created[0].endsWith(".png")).toBe(true);
+    // Either stored as .png (MIME wins, as in Workers) or rejected outright
+    // (Bun's multipart parser re-derives the type from the filename) — what
+    // must never happen is an .html file in our uploads folder.
+    expect(created.some((f) => f.endsWith(".html"))).toBe(false);
+    for (const file of created) expect(file.endsWith(".png")).toBe(true);
+    expect(created.length).toBeLessThanOrEqual(1);
 
     await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
@@ -1239,7 +1266,7 @@ describe("Web — regression (bug #16 coverage)", () => {
     });
   });
 
-  test.skip("bug #4: deleting a work removes its parts and likes rows", async () => {
+  test("bug #4: deleting a work removes its parts and likes rows", async () => {
     const { app, driver } = await createAppWithDb();
 
     const cookie = await registerUser(app);

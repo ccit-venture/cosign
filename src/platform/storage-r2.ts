@@ -4,6 +4,8 @@ import type { Storage } from "./storage";
 /** Subset API R2 yang dipakai — struktural, tanpa dependency workers-types. */
 export interface R2ObjectBody {
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** Present on real R2; optional so the in-memory test bucket stays simple. */
+  body?: ReadableStream;
   httpMetadata?: { contentType?: string };
 }
 export interface R2BucketLike {
@@ -42,6 +44,15 @@ export class R2Storage implements Storage {
 
   async delete(path: string): Promise<void> {
     await this.bucket.delete(this.key(path));
+  }
+
+  async getStream(path: string): Promise<{ body: ReadableStream; contentType: string } | null> {
+    const object = await this.bucket.get(this.key(path));
+    if (!object?.body) return null;
+    return {
+      body: object.body,
+      contentType: object.httpMetadata?.contentType ?? mimeFromPath(path),
+    };
   }
 
   async exists(path: string): Promise<boolean> {

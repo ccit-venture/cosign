@@ -44,12 +44,27 @@ export type WorkAsset = {
   created_at: string;
 };
 
+/** Cards per page on the public lists (explore, profile, feed). */
+export const PER_PAGE = 24;
+
+/**
+ * D1 allows at most 100 bound parameters per query, so `IN (?,?,…)` lists are
+ * split. 90 leaves room for the other parameters in the same statement.
+ */
+const MAX_IN_PARAMS = 90;
+
+function chunks<T>(items: T[], size = MAX_IN_PARAMS): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 /** Model: work + work_parts + likes. */
 export class WorkModel {
   constructor(private db: SqlDriver) {}
 
-  /** List published work from active creators (explore), optional filter/search/sort. */
-  async list(category?: string, q?: string, sort?: string) {
+  /** Shared WHERE builder for explore + its count (keeps them in sync). */
+  private exploreFilter(category?: string, q?: string) {
     // Moderation: taken-down works and suspended authors never hit the explore page.
     const where: string[] = ["k.status = 'published'", "u.status = 'active'"];
     const params: string[] = [];
@@ -62,13 +77,27 @@ export class WorkModel {
       const like = `%${q}%`;
       params.push(like, like, like);
     }
-    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    return { whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+  }
+
+  /**
+   * List published work from active creators (explore).
+   *
+   * `page` is 1-based; pass it to get one page back. Without it the query is
+   * unbounded (used by admin/export paths), so every public page passes one —
+   * an unbounded list is what made the D1 explore page exceed its 100-bind
+   * limit once the gallery grew.
+   */
+  async list(category?: string, q?: string, sort?: string, page?: number, perPage = PER_PAGE) {
+    const { whereSql, params } = this.exploreFilter(category, q);
     const orderSql =
       sort === "popular"
         ? "ORDER BY like_count DESC, k.created_at DESC"
         : sort === "oldest"
           ? "ORDER BY k.created_at ASC"
           : "ORDER BY k.created_at DESC";
+    const limitSql = page ? "LIMIT ? OFFSET ?" : "";
+    const args = page ? [...params, perPage, (page - 1) * perPage] : params;
     return await this.db.all(
       `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM works k
@@ -76,9 +105,23 @@ export class WorkModel {
          LEFT JOIN likes l ON l.work_id = k.id
          ${whereSql}
          GROUP BY k.id
-         ${orderSql}`,
+         ${orderSql}
+         ${limitSql}`,
+      args
+    );
+  }
+
+  /** Total rows `list()` would return for the same filters. */
+  async countExplore(category?: string, q?: string): Promise<number> {
+    const { whereSql, params } = this.exploreFilter(category, q);
+    const row = await this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n
+         FROM works k
+         JOIN users u ON u.id = k.user_id
+         ${whereSql}`,
       params
     );
+    return Number(row?.n ?? 0);
   }
 
   /** List work owned by one user (includes username + like count for public cards). */
@@ -96,7 +139,9 @@ export class WorkModel {
   }
 
   /** List published work of one user (public profile page). */
-  async byUserPublic(userId: string) {
+  async byUserPublic(userId: string, page?: number, perPage = PER_PAGE) {
+    const limitSql = page ? "LIMIT ? OFFSET ?" : "";
+    const args = page ? [userId, perPage, (page - 1) * perPage] : [userId];
     return await this.db.all(
       `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM works k
@@ -104,9 +149,19 @@ export class WorkModel {
          LEFT JOIN likes l ON l.work_id = k.id
          WHERE k.user_id = ? AND k.status = 'published'
          GROUP BY k.id
-         ORDER BY k.created_at DESC`,
+         ORDER BY k.created_at DESC
+         ${limitSql}`,
+      args
+    );
+  }
+
+  /** Total published work of one user (for the profile pager). */
+  async countByUserPublic(userId: string): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM works WHERE user_id = ? AND status = 'published'",
       [userId]
     );
+    return Number(row?.n ?? 0);
   }
 
   /** Shared WHERE builder for the admin list + count (keeps them in sync). */
@@ -263,9 +318,22 @@ export class WorkModel {
     ]);
   }
 
-  /** Delete work. */
+  /**
+   * Delete a work **and every row that belongs to it**.
+   *
+   * The schema has no foreign keys (D1 and SQLite both allow that), so nothing
+   * cascades: deleting only the `works` row used to leave parts, slots, 3D
+   * assets, likes, and comments behind forever. Called inside one transaction
+   * so a failure cannot leave half a deletion.
+   */
   async delete(id: string): Promise<void> {
-    await this.db.run("DELETE FROM works WHERE id = ?", [id]);
+    const owned = ["work_parts", "work_slots", "work_assets", "likes", "comments"];
+    await this.db.withTransaction(async () => {
+      for (const table of owned) {
+        await this.db.run(`DELETE FROM ${table} WHERE work_id = ?`, [id]);
+      }
+      await this.db.run("DELETE FROM works WHERE id = ?", [id]);
+    });
   }
 
   // --- slots ---
@@ -556,56 +624,64 @@ export class WorkModel {
   }
 
   // --- batch queries (avoid N+1 on list pages) ---
+  //
+  // All four helpers split their id list (see MAX_IN_PARAMS): a page of 101+
+  // works used to build `IN (?,…×101)`, which D1 rejects outright with
+  // "too many SQL variables" — that was a 500 on the explore page.
 
-  /** Parts for many work in one query, grouped by work_id. */
+  /** Parts for many work in one query per chunk, grouped by work_id. */
   async partsForMany(workIds: string[]): Promise<Record<string, WorkPart[]>> {
     const map: Record<string, WorkPart[]> = {};
-    if (workIds.length === 0) return map;
-    const placeholders = workIds.map(() => "?").join(",");
-    const rows = await this.db.all<WorkPart>(
-      `SELECT * FROM work_parts WHERE work_id IN (${placeholders}) ORDER BY category, created_at DESC, rowid DESC`,
-      workIds
-    );
-    for (const p of rows) (map[p.work_id] ??= []).push(p);
+    for (const group of chunks(workIds)) {
+      const placeholders = group.map(() => "?").join(",");
+      const rows = await this.db.all<WorkPart>(
+        `SELECT * FROM work_parts WHERE work_id IN (${placeholders}) ORDER BY category, created_at DESC, rowid DESC`,
+        group
+      );
+      for (const row of rows) (map[row.work_id] ??= []).push(row);
+    }
     return map;
   }
 
-  /** First (newest) 3D asset per work in one query, keyed by work_id. */
+  /** First (newest) 3D asset per work, keyed by work_id. */
   async firstAssetsForMany(workIds: string[]): Promise<Record<string, WorkAsset>> {
     const map: Record<string, WorkAsset> = {};
-    if (workIds.length === 0) return map;
-    const placeholders = workIds.map(() => "?").join(",");
-    const rows = await this.db.all<WorkAsset>(
-      `SELECT * FROM work_assets WHERE work_id IN (${placeholders}) ORDER BY work_id, created_at DESC, id DESC`,
-      workIds
-    );
-    for (const a of rows) if (!map[a.work_id]) map[a.work_id] = a;
+    for (const group of chunks(workIds)) {
+      const placeholders = group.map(() => "?").join(",");
+      const rows = await this.db.all<WorkAsset>(
+        `SELECT * FROM work_assets WHERE work_id IN (${placeholders}) ORDER BY work_id, created_at DESC, id DESC`,
+        group
+      );
+      for (const row of rows) if (!map[row.work_id]) map[row.work_id] = row;
+    }
     return map;
   }
 
-  /** 3D asset counts for many work in one query, keyed by work_id. */
+  /** 3D asset counts for many work, keyed by work_id. */
   async assetCountsForMany(workIds: string[]): Promise<Record<string, number>> {
     const map: Record<string, number> = {};
-    if (workIds.length === 0) return map;
-    const placeholders = workIds.map(() => "?").join(",");
-    const rows = await this.db.all<{ work_id: string; n: number }>(
-      `SELECT work_id, COUNT(*) AS n FROM work_assets WHERE work_id IN (${placeholders}) GROUP BY work_id`,
-      workIds
-    );
-    for (const r of rows) map[r.work_id] = r.n;
+    for (const group of chunks(workIds)) {
+      const placeholders = group.map(() => "?").join(",");
+      const rows = await this.db.all<{ work_id: string; n: number }>(
+        `SELECT work_id, COUNT(*) AS n FROM work_assets WHERE work_id IN (${placeholders}) GROUP BY work_id`,
+        group
+      );
+      for (const row of rows) map[row.work_id] = row.n;
+    }
     return map;
   }
 
-  /** Like counts for many work in one query, keyed by work_id. */
+  /** Like counts for many work, keyed by work_id. */
   async likeCountsForMany(workIds: string[]): Promise<Record<string, number>> {
     const map: Record<string, number> = {};
-    if (workIds.length === 0) return map;
-    const placeholders = workIds.map(() => "?").join(",");
-    const rows = await this.db.all<{ work_id: string; n: number }>(
-      `SELECT work_id, COUNT(*) AS n FROM likes WHERE work_id IN (${placeholders}) GROUP BY work_id`,
-      workIds
-    );
-    for (const r of rows) map[r.work_id] = r.n;
+    for (const group of chunks(workIds)) {
+      const placeholders = group.map(() => "?").join(",");
+      const rows = await this.db.all<{ work_id: string; n: number }>(
+        `SELECT work_id, COUNT(*) AS n FROM likes WHERE work_id IN (${placeholders}) GROUP BY work_id`,
+        group
+      );
+      for (const row of rows) map[row.work_id] = row.n;
+    }
     return map;
   }
 }

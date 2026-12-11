@@ -22,6 +22,10 @@ export function createApp(db: Db, options: AppOptions) {
 
   // --- middleware ---
   app.use("*", logger());
+  // Plain secureHeaders(): it sets no CSP of its own, which is what we want —
+  // `serveUpload()` sets a strict one for user-uploaded media, and pages would
+  // need `unpkg.com` + `cdn.jsdelivr.net` (boxicons, three.js) to be worth a
+  // policy. Keep CSP out of the defaults so it never gets clobbered here.
   app.use("*", secureHeaders());
   app.use("*", csrf({ origin: [options.csrfOrigin] }));
 

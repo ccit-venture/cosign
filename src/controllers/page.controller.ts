@@ -6,6 +6,8 @@ import { FollowModel } from "../models/follow.model";
 import { requireAuth } from "../middleware/auth.middleware";
 import { view, redirect, flashSuccess, flashError, type AppEnv } from "../view";
 import { withComposition } from "../composition";
+import { pageMeta, parsePage } from "../pagination";
+import { PER_PAGE } from "../models/work.model";
 
 /** Fixed list of work categories (used for filters & forms). */
 export const CATEGORY_LIST = ["design", "illustration", "photography", "motion", "other"];
@@ -33,16 +35,24 @@ export function pageController(db: Db) {
 
   app.get("/", async (c) => {
     const work = new WorkModel(db.driver);
-    const category = normalizeCategory(c.req.query("category") ?? c.req.query("category"));
+    const category = normalizeCategory(c.req.query("category"));
     const q = c.req.query("q")?.trim() || undefined;
     const sort = c.req.query("sort") || "newest";
-    const items = await withComposition(await work.list(category, q, sort), work);
+
+    const total = await work.countExplore(category, q);
+    const meta = pageMeta(total, parsePage(c.req.query("page")), PER_PAGE);
+    const items = await withComposition(
+      await work.list(category, q, sort, meta.page, PER_PAGE),
+      work
+    );
+
     return view(c, "homepage/index", {
       work: items,
       categoryList: CATEGORY_LIST,
       active: category ?? "",
       q: q ?? "",
       sort,
+      meta,
     });
   });
 
@@ -57,10 +67,16 @@ export function pageController(db: Db) {
     const work = new WorkModel(db.driver);
     const follows = new FollowModel(db.driver);
     const viewer = c.get("user");
-    const items = await withComposition(await work.byUserPublic(user.id), work);
+    const total = await work.countByUserPublic(user.id);
+    const meta = pageMeta(total, parsePage(c.req.query("page")), PER_PAGE);
+    const items = await withComposition(
+      await work.byUserPublic(user.id, meta.page, PER_PAGE),
+      work
+    );
     return view(c, "homepage/profile", {
       profile: user,
       work: items,
+      meta,
       isSelf: viewer?.id === user.id,
       isFollowing: viewer ? await follows.isFollowing(viewer.id, user.id) : false,
       followerCount: await follows.followerCount(user.id),
@@ -92,11 +108,15 @@ export function pageController(db: Db) {
   // GET /feed — works from creators the logged-in user follows
   app.get("/feed", requireAuth(db), async (c) => {
     const work = new WorkModel(db.driver);
+    const follows = new FollowModel(db.driver);
+    const userId = c.get("userId") as string;
+    const total = await follows.countFeed(userId);
+    const meta = pageMeta(total, parsePage(c.req.query("page")), PER_PAGE);
     const items = await withComposition(
-      await new FollowModel(db.driver).feed(c.get("userId")),
+      await follows.feed(userId, meta.page, PER_PAGE),
       work
     );
-    return view(c, "homepage/feed", { work: items });
+    return view(c, "homepage/feed", { work: items, meta });
   });
 
   return app;
