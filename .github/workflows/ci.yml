@@ -25,8 +25,11 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      # `bun run test` (bukan `bun test` langsung): skrip itu menjalankan
+      # `views:build` lebih dulu, karena Worker tidak boleh mengompilasi
+      # template saat runtime dan `src/views.generated.ts` tidak di-commit.
       - name: Run tests
-        run: bun test
+        run: bun run test
 
       - name: Build CSS
         run: bun run build:css
