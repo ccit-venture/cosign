@@ -131,7 +131,11 @@ perlu terminal.
 - Category part: `head`, `body`, `background`.
 - Batas: gambar **20MB** (`jpeg/png/gif/webp`), SVG **2MB**, asset 3D **50MB**,
   maks **12 layer**, **20 varian** per layer, komentar **1000** karakter.
-- File disimpan sebagai `uploads/<uuid>.<ext>`; hapus work = hapus file juga.
+- File disimpan sebagai `uploads/<uuid>.<ext>` — ekstensi dari **MIME**, bukan
+  nama file; hapus work = hapus baris turunannya + semua filenya.
+- Semua list publik dipaginasi (**24** per halaman). Jangan dihapus: D1 menolak
+  query dengan lebih dari 100 parameter, dan daftar tanpa batas langsung
+  melewatinya begitu galeri membesar.
 - Owner check wajib di semua route studio (`/studio/works/:id`), admin dijaga
   `requireAdmin`.
 
@@ -183,9 +187,9 @@ troubleshooting) ada di **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 ### Cloudflare Workers (D1 + R2)
 
 ```bash
-bunx wrangler login
-bunx wrangler d1 create cosign        # → salin database_id ke wrangler.jsonc
-bunx wrangler r2 bucket create cosign-uploads
+wrangler login
+wrangler d1 create cosign        # → salin database_id ke wrangler.jsonc
+wrangler r2 bucket create cosign-uploads
 bun run d1:migrate:remote             # apply skema
 bun run worker:deploy                 # build CSS + kompilasi template + deploy
 ```
@@ -201,6 +205,9 @@ transaksi D1, rate limit) ada di
 - `public/style.css` di-gitignore → pipeline deploy **wajib** jalankan `bun run build:css`.
 - `data/` dan `uploads/` harus persisten di server (Workers memakai D1 + R2, jadi tidak perlu volume).
 - Jalankan hanya **satu** instance (SQLite + rate limiter in-memory).
+- URL lama berbahasa Indonesia tetap dilayani **301** ke versi English
+  (`/karya/*` → `/works/*`, `/profil/*` → `/profile/*`, `/admin/log` →
+  `/admin/logs`, `?kategori=` → `?category=`), lihat `src/routes/legacy.ts`.
 
 ## Kontribusi
 

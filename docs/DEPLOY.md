@@ -163,17 +163,17 @@ perbedaan hanya di titik masuk dan adapter platform.
 
 ```bash
 bun install
-bunx wrangler login
+wrangler login
 
 # 1. Database
-bunx wrangler d1 create cosign
+wrangler d1 create cosign
 #    → salin database_id ke "d1_databases[0].database_id" di wrangler.jsonc
 
 # 2. Bucket media
-bunx wrangler r2 bucket create cosign-uploads
+wrangler r2 bucket create cosign-uploads
 
 # 3. Buat bucket R2 development (opsional, untuk wrangler dev)
-bunx wrangler r2 bucket create cosign-uploads-dev
+wrangler r2 bucket create cosign-uploads-dev
 ```
 
 `wrangler.jsonc` memuat name binding yang dipakai kode: `DB` (D1),
@@ -196,7 +196,7 @@ bun run d1:migrate:remote           # apply ke D1 production
 > ulang database-nya selagi belum ada data produksi:
 >
 > ```bash
-> bunx wrangler d1 delete cosign && bunx wrangler d1 create cosign   # salin database_id baru
+> wrangler d1 delete cosign && wrangler d1 create cosign   # salin database_id baru
 > bun run d1:migrate:remote
 > ```
 >
@@ -212,27 +212,54 @@ bun run d1:migrate:local
 bun run worker:dev                  # http://localhost:8787
 ```
 
-`bun run worker:dev` menjalankan `views:build` lebih dulu: Workers tidak
-mengizinkan evaluasi kode dari string (`eval`/`new Function`), jadi Eta
-mengompilasi template saat **build** ke `src/views.generated.ts` (tidak
-di-commit) lalu Worker hanya mendaftarkan fungsinya.
+`bun run worker:dev` menjalankan `build:css` + `views:build` lebih dulu.
+Dua-duanya wajib: `public/style.css` dan `src/views.generated.ts` tidak
+di-commit (hasil build), dan Workers tidak mengizinkan evaluasi kode dari
+string (`eval`/`new Function`), jadi Eta mengompilasi template saat **build**
+lalu Worker hanya mendaftarkan fungsinya.
 
 ### Deploy
 
+Checklist singkat (urutan ini penting — worker akan 500 kalau tabelnya belum ada):
+
 ```bash
-# 1. Set origin publik di wrangler.jsonc → vars.CSRF_ORIGIN
-# 2. Terapkan migrasi
+# 0. Gate: harus hijau sebelum menyentuh production
+bun run typecheck && bun run test
+
+# 1. Origin publik di wrangler.jsonc → vars.CSRF_ORIGIN
+#    HARUS sama persis dengan domain yang dipakai user (termasuk https).
+#    Tanpa ini semua form POST dibalas 403.
+
+# 2. Skema (sekali per database; aman diulang, D1 mencatat migrasi)
+bun run d1:migration:build          # regenerasi dari src/data/schema.ts
 bun run d1:migrate:remote
 
-# 3. Build & deploy (CSS + inline template + wrangler deploy)
+# 3. Build & deploy (CSS + template + wrangler deploy)
 bun run worker:deploy
+```
+
+Variabel yang dibaca Worker (`wrangler.jsonc` → `vars`, atau `wrangler secret`):
+
+| Variabel | Wajib | Isi |
+|---|---|---|
+| `CSRF_ORIGIN` | ya | origin publik, mis. `https://cosign.example.com` |
+| `PBKDF2_ITERATIONS` | tidak | biaya hash password (default `100000`) |
+| `MIGRATE_ON_BOOT` | tidak | biarkan kosong di production; `1` hanya untuk dev |
+
+Smoke test setelah deploy (semua harus lolos):
+
+```bash
+curl -s https://<domain>/health                      # {"ok":true,"driver":"d1"}
+curl -s -o /dev/null -w '%{http_code}\n' https://<domain>/          # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://<domain>/karya/x   # 301 → /works/x
+# lalu dari browser: register → buat work → upload gambar → buka /works/:id
 ```
 
 Akun admin pertama: daftar lewat `/studio/register`, lalu jalankan SQL di D1
 (tidak ada CLI yang bisa menyentuh D1 dari lokal):
 
 ```bash
-bunx wrangler d1 execute cosign --remote \
+wrangler d1 execute cosign --remote \
   --command "UPDATE users SET role='admin' WHERE username='username-kamu'"
 ```
 
@@ -243,8 +270,9 @@ bunx wrangler d1 execute cosign --remote \
   terkait perlu reset password. Atur biaya PBKDF2 lewat `PBKDF2_ITERATIONS`
   (default `100000`); plan Free (10ms CPU) mungkin perlu nilai lebih rendah.
 - **Transaksi**: D1 tidak punya `BEGIN`/`COMMIT` antar statement.
-  `withTransaction()` di D1 hanya menjalankan operasi berurutan (tidak atomik);
-  operasi yang memakainya idempoten sehingga aman diulang.
+  `withTransaction()` mengumpulkan tulisan lalu mengirimnya sebagai satu
+  `batch()` (atomik). Konsekuensinya: di dalam blok itu jangan membaca data
+  yang baru ditulis, dan `run().changes` bernilai 0.
 - **Rate limit** masih in-memory per isolate, jadi lemah di Workers. Untuk
   produksi serius pakai Cloudflare Rate Limiting Rules / Turnstile.
 - **Ukuran**: template di-inline (~36 file) + view + kode masih jauh di bawah
