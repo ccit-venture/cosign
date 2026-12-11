@@ -51,9 +51,9 @@ export class FollowModel {
     return await this.db.all<Record<string, unknown>>(
       `SELECT k.*, u.username, COUNT(l.user_id) AS like_count
          FROM follows f
-         JOIN karya k ON k.user_id = f.followee_id
+         JOIN works k ON k.user_id = f.followee_id
          JOIN users u ON u.id = k.user_id
-         LEFT JOIN likes l ON l.karya_id = k.id
+         LEFT JOIN likes l ON l.work_id = k.id
          WHERE f.follower_id = ? AND k.status = 'published' AND u.status = 'active'
          GROUP BY k.id
          ORDER BY k.created_at DESC`,

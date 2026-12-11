@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { UserModel } from "../src/models/user.model";
-import { KaryaModel } from "../src/models/karya.model";
+import { WorkModel } from "../src/models/work.model";
 import { FollowModel } from "../src/models/follow.model";
 import { createTestDb } from "./helpers";
 import { BunPasswords } from "../src/platform/passwords-bun";
@@ -34,20 +34,20 @@ describe("FollowModel", () => {
   test("feed only returns works from followed creators", async () => {
     const db = await createTestDb();
     const users = new UserModel(db);
-    const karya = new KaryaModel(db);
+    const work = new WorkModel(db);
     const follows = new FollowModel(db);
     const fan = await users.create("fan", "rahasia123");
     const followed = await users.create("followed", "rahasia123");
     const stranger = await users.create("stranger", "rahasia123");
 
-    await karya.create({ userId: followed, judul: "Followed Work", deskripsi: "", kategori: "design" });
-    await karya.create({ userId: stranger, judul: "Stranger Work", deskripsi: "", kategori: "design" });
-    await karya.create({ userId: fan, judul: "Own Work", deskripsi: "", kategori: "design" });
+    await work.create({ userId: followed, title: "Followed Work", description: "", category: "design" });
+    await work.create({ userId: stranger, title: "Stranger Work", description: "", category: "design" });
+    await work.create({ userId: fan, title: "Own Work", description: "", category: "design" });
 
     await follows.toggle(fan, followed);
-    const feed = (await follows.feed(fan)) as unknown as Array<{ judul: string; username: string }>;
+    const feed = (await follows.feed(fan)) as unknown as Array<{ title: string; username: string }>;
     expect(feed).toHaveLength(1);
-    expect(feed[0].judul).toBe("Followed Work");
+    expect(feed[0].title).toBe("Followed Work");
     expect(feed[0].username).toBe("followed");
 
     await follows.toggle(fan, followed);

@@ -22,7 +22,7 @@ export type AdminUserRow = PublicUser & {
   created_at: string;
   suspended_at: string | null;
   suspended_reason: string | null;
-  karya_count: number;
+  work_count: number;
 };
 
 /**
@@ -156,13 +156,13 @@ export class UserModel {
     return { whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
   }
 
-  /** Admin list: every user with karya count, newest first. */
+  /** Admin list: every user with work count, newest first. */
   async listForAdmin(filter?: { status?: UserStatus; q?: string }): Promise<AdminUserRow[]> {
     const { whereSql, params } = this.adminFilter(filter);
     return await this.db.all<AdminUserRow>(
       `SELECT u.id, u.username, u.full_name, u.bio, u.avatar_path, u.role, u.status,
                 u.created_at, u.suspended_at, u.suspended_reason,
-                (SELECT COUNT(*) FROM karya k WHERE k.user_id = u.id) AS karya_count
+                (SELECT COUNT(*) FROM works k WHERE k.user_id = u.id) AS work_count
          FROM users u
          ${whereSql}
          ORDER BY u.created_at DESC`,
@@ -180,7 +180,7 @@ export class UserModel {
     return await this.db.all<AdminUserRow>(
       `SELECT u.id, u.username, u.full_name, u.bio, u.avatar_path, u.role, u.status,
                 u.created_at, u.suspended_at, u.suspended_reason,
-                (SELECT COUNT(*) FROM karya k WHERE k.user_id = u.id) AS karya_count
+                (SELECT COUNT(*) FROM works k WHERE k.user_id = u.id) AS work_count
          FROM users u
          ${whereSql}
          ORDER BY u.created_at DESC
@@ -204,7 +204,7 @@ export class UserModel {
     return await this.db.get<AdminUserRow>(
       `SELECT u.id, u.username, u.full_name, u.bio, u.avatar_path, u.role, u.status,
                 u.created_at, u.suspended_at, u.suspended_reason,
-                (SELECT COUNT(*) FROM karya k WHERE k.user_id = u.id) AS karya_count
+                (SELECT COUNT(*) FROM works k WHERE k.user_id = u.id) AS work_count
          FROM users u WHERE u.id = ?`,
       [id]
     );

@@ -43,7 +43,7 @@
         <% it.recentTakedowns.forEach(function (k) { %>
           <li class="py-2.5 flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <a href="/admin/works/<%= k.id %>" class="font-semibold text-sm text-studio-navy hover:underline truncate block"><%= k.judul %></a>
+              <a href="/admin/works/<%= k.id %>" class="font-semibold text-sm text-studio-navy hover:underline truncate block"><%= k.title %></a>
               <p class="text-xs text-slate-500 truncate">by @<%= k.username %> · <%= k.takedown_reason || "no reason" %></p>
             </div>
             <form method="post" action="/admin/works/<%= k.id %>/restore">
@@ -59,7 +59,7 @@
   <section class="bg-white border border-slate-200 rounded-2xl p-5">
     <div class="flex items-center justify-between mb-3">
       <h2 class="text-lg font-bold text-studio-navy flex items-center gap-1.5"><i class="bx bx-history text-lg text-studio-navy"></i> Recent activity</h2>
-      <a href="/admin/log" class="text-xs font-semibold text-slate-500 hover:text-studio-navy">Full log</a>
+      <a href="/admin/logs" class="text-xs font-semibold text-slate-500 hover:text-studio-navy">Full log</a>
     </div>
     <% if (it.recentLog.length === 0) { %>
       <p class="text-sm text-slate-400">No admin actions yet.</p>

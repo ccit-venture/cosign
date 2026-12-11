@@ -2,7 +2,7 @@ import { env } from "bun";
 import { mkdirSync, writeFileSync } from "fs";
 import { BunSqliteDriver } from "../src/data/bun-sqlite";
 import { migrate } from "../src/data/migrate";
-import { KaryaModel } from "../src/models/karya.model";
+import { WorkModel } from "../src/models/work.model";
 import { buildMasterSvg, sanitizeSvg, wrapAsComponent } from "../src/svg";
 import { PACK, PACK_HEIGHT, PACK_WIDTH } from "../src/vector-sample-pack";
 
@@ -39,7 +39,7 @@ console.log(`✔ ${Object.keys(PACK).length} file SVG ditulis ke ${OUT_DIR}/`);
 console.log("  Standar: artboard 400×500, satu file per layer, prefix angka = urutan.");
 
 if (!fill) {
-  console.log("\nUpload manual: Studio → karya baru → Switch to vector mode → Add SVG layers.");
+  console.log("\nUpload manual: Studio → work baru → Switch to vector mode → Add SVG layers.");
   process.exit(0);
 }
 
@@ -57,24 +57,24 @@ if (!user) {
   process.exit(1);
 }
 
-const karya = new KaryaModel(driver);
+const work = new WorkModel(driver);
 const existing = await driver.get<{ id: string }>(
-  "SELECT id FROM karya WHERE user_id = ? AND judul = ?",
+  "SELECT id FROM works WHERE user_id = ? AND title = ?",
   [user.id, "Vector Sample"]
 );
 if (existing) {
-  console.log(`• Work already exists: /studio/karya/${existing.id}/slots`);
+  console.log(`• Work already exists: /studio/works/${existing.id}/slots`);
   process.exit(0);
 }
 
-const karyaId = await karya.create({
+const workId = await work.create({
   userId: user.id,
-  judul: "Vector Sample",
-  deskripsi: "Contoh standar layer vector untuk tim multimedia (artboard 400×500).",
-  kategori: "illustration",
+  title: "Vector Sample",
+  description: "Contoh standar layer vector untuk tim multimedia (artboard 400×500).",
+  category: "illustration",
 });
-await karya.setViewBox(karyaId, `0 0 ${W} ${H}`);
-await karya.setRenderMode(karyaId, "vector");
+await work.setViewBox(workId, `0 0 ${W} ${H}`);
+await work.setRenderMode(workId, "vector");
 
 /** "04-head.gold.svg" → layer "head", variant "gold", z from "04" */
 function parseName(file: string) {
@@ -99,8 +99,8 @@ for (const [file, raw] of Object.entries(PACK)) {
   const { slotKey, label, order, part } = parseName(file);
   let slotId = slotIds.get(slotKey);
   if (!slotId) {
-    slotId = await karya.addSlot({
-      karyaId,
+    slotId = await work.addSlot({
+      workId,
       slotKey,
       label,
       zIndex: order * 10,
@@ -110,10 +110,10 @@ for (const [file, raw] of Object.entries(PACK)) {
     });
     slotIds.set(slotKey, slotId);
   }
-  const hasDefault = (await karya.partsBySlot(slotId)).some((p) => p.is_default === 1);
-  await karya.addPart({
-    karyaId,
-    kategori: slotKey,
+  const hasDefault = (await work.partsBySlot(slotId)).some((p) => p.is_default === 1);
+  await work.addPart({
+    workId,
+    category: slotKey,
     mediaPath: `${OUT_DIR}/${file}`,
     mediaType: "image/svg+xml",
     slotId,
@@ -126,16 +126,16 @@ for (const [file, raw] of Object.entries(PACK)) {
   inserted++;
 }
 
-console.log(`\n✔ Karya "Vector Sample" dibuat untuk @${user.username}`);
+console.log(`\n✔ Work "Vector Sample" dibuat untuk @${user.username}`);
 console.log(`  ${inserted} layer/varian · ${slotIds.size} layer`);
-console.log(`  builder : http://localhost:3000/studio/karya/${karyaId}/slots`);
-console.log(`  publik  : http://localhost:3000/karya/${karyaId}`);
+console.log(`  builder : http://localhost:3000/studio/works/${workId}/slots`);
+console.log(`  publik  : http://localhost:3000/works/${workId}`);
 
 // master document sanity check (what the public page will render)
-const parts = (await karya.parts(karyaId)).filter((p) => p.svg_markup);
-const slots = await karya.slots(karyaId);
+const parts = (await work.parts(workId)).filter((p) => p.svg_markup);
+const slots = await work.slots(workId);
 const master = buildMasterSvg(
-  await karya.viewBox(karyaId),
+  await work.viewBox(workId),
   parts.map((p) => ({
     slot: slots.find((s) => s.id === p.slot_id)!.slot_key,
     part: p.media_path.split("/").pop()!.replace(/\.svg$/, ""),

@@ -1,7 +1,7 @@
 <% /* One layer card. Rendered inside the builder page AND as an HTMX partial.
-      Data: it.g = { slot, parts, defaultId }, it.karya, it.maxVariants. */ %>
+      Data: it.g = { slot, parts, defaultId }, it.work, it.maxVariants. */ %>
 <% const up = function (p) { return "/uploads/" + String(p || "").replace(/^uploads\//, ""); }; %>
-<% const g = it.g; const karya = it.karya; %>
+<% const g = it.g; const work = it.work; %>
 <% /* Border = what the canvas shows (the previewed variant, else the default). */ %>
 <% const shownId = it.previewId && g.parts.some(function (p) { return p.id === it.previewId; })
      ? it.previewId : g.defaultId; %>
@@ -13,8 +13,8 @@
       <span class="text-[11px] text-slate-400 shrink-0"><%= g.parts.length %> image<%= g.parts.length === 1 ? "" : "s" %></span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
-      <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/toggle-lock"
-        hx-post="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/toggle-lock"
+      <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/toggle-lock"
+        hx-post="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/toggle-lock"
         hx-target="#slot-card-<%= g.slot.id %>" hx-swap="outerHTML" hx-disabled-elt="find button">
         <button type="submit"
           class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-lg border <%= g.slot.swappable ? 'border-slate-200 text-slate-500 hover:bg-slate-100' : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100' %>"
@@ -27,8 +27,8 @@
         class="text-slate-400 hover:text-studio-navy" title="Rename this layer">
         <i class="bx bx-pencil text-sm"></i>
       </button>
-      <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/delete"
-        hx-post="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/delete"
+      <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/delete"
+        hx-post="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/delete"
         hx-target="#slot-card-<%= g.slot.id %>" hx-swap="delete"
         hx-confirm="Delete this layer and its images?" hx-disabled-elt="find button">
         <button type="submit" class="text-slate-400 hover:text-rose-600" title="Delete this layer">
@@ -38,7 +38,7 @@
     </div>
   </div>
 
-  <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/edit"
+  <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/edit"
     data-rename-form class="hidden items-center gap-2 mt-2">
     <input name="label" value="<%= g.slot.label %>" maxlength="40"
       class="min-w-0 flex-1 border border-slate-300 rounded-lg px-2 py-1 text-sm" />
@@ -62,18 +62,18 @@
               class="w-full aspect-square object-contain bg-slate-50 rounded-xl border <%= isShown ? 'border-studio-gold ring-2 ring-studio-gold' : 'border-slate-200' %>" />
           </button>
 
-          <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/delete"
+          <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/delete"
             class="absolute -top-2 -right-2"
-            hx-post="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/delete"
+            hx-post="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/delete"
             hx-target="#slot-card-<%= g.slot.id %>" hx-swap="outerHTML"
             hx-confirm="Delete this image?" hx-disabled-elt="find button">
             <button type="submit" title="Delete this image"
               class="bg-rose-600 text-white rounded-full w-6 h-6 text-xs leading-none shadow hover:bg-rose-700">×</button>
           </form>
 
-          <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/default"
+          <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/default"
             data-default-form data-is-default="<%= isDefault ? 1 : 0 %>" class="mt-1"
-            hx-post="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/default"
+            hx-post="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts/<%= p.id %>/default"
             hx-target="#slot-card-<%= g.slot.id %>" hx-swap="outerHTML" hx-disabled-elt="find button">
             <button type="submit"
               title="<%= isDefault ? 'This is the default image visitors see' : 'Make this the default image' %>"
@@ -99,9 +99,9 @@
         <i class="bx bx-plus-circle text-sm"></i> Add images
         <span class="font-normal text-slate-500">(<%= it.maxVariants - g.parts.length %> left)</span>
       </summary>
-      <form method="post" action="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts"
+      <form method="post" action="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts"
         enctype="multipart/form-data" class="mt-3 space-y-2"
-        hx-post="/studio/karya/<%= karya.id %>/slots/<%= g.slot.id %>/parts"
+        hx-post="/studio/works/<%= work.id %>/slots/<%= g.slot.id %>/parts"
         hx-encoding="multipart/form-data"
         hx-target="#slot-card-<%= g.slot.id %>" hx-swap="outerHTML"
         hx-disabled-elt="find button">

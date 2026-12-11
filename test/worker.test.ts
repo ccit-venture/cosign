@@ -8,13 +8,13 @@ const PNG = new File([PNG_BODY], "part.png", { type: "image/png" });
 async function uploadPart(
   app: { request: (path: string, init?: RequestInit) => Promise<Response> | Response },
   cookie: string,
-  karyaId: string,
-  kategori: string
+  workId: string,
+  category: string
 ) {
   const form = new FormData();
-  form.append("kategori", kategori);
+  form.append("category", category);
   form.append("media", PNG);
-  return app.request(`/studio/karya/${karyaId}/parts`, {
+  return app.request(`/studio/works/${workId}/parts`, {
     method: "POST",
     headers: { cookie, ...formHeaders },
     body: form,
@@ -68,24 +68,24 @@ describe("Workers — jalur D1 + R2", () => {
     expect(wrong.status).toBe(200); // form kembali dengan error, bukan redirect
   });
 
-  test("karya + part tersimpan di R2 dan disajikan lewat /uploads/*", async () => {
+  test("work + part tersimpan di R2 dan disajikan lewat /uploads/*", async () => {
     const { app, bucket } = await createWorkerTestApp();
     const cookie = await registerUser(app);
 
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({
-        judul: "Cloud Work",
-        deskripsi: "Dibuat di jalur Worker",
-        kategori: "design",
+        title: "Cloud Work",
+        description: "Dibuat di jalur Worker",
+        category: "design",
       }).toString(),
     });
     expect(create.status).toBe(302);
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    const workId = create.headers.get("location")!.split("/").pop()!;
 
-    for (const kategori of ["head", "body", "background"]) {
-      const res = await uploadPart(app, cookie, karyaId, kategori);
+    for (const category of ["head", "body", "background"]) {
+      const res = await uploadPart(app, cookie, workId, category);
       expect(res.status).toBe(302);
     }
 
@@ -109,23 +109,23 @@ describe("Workers — jalur D1 + R2", () => {
     const { app, driver } = await createWorkerTestApp();
     const cookie = await registerUser(app);
 
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({
-        judul: "Moderated Work",
-        deskripsi: "Akan di-takedown",
-        kategori: "design",
+        title: "Moderated Work",
+        description: "Akan di-takedown",
+        category: "design",
       }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    const workId = create.headers.get("location")!.split("/").pop()!;
 
-    const like = await app.request(`/karya/${karyaId}/like`, {
+    const like = await app.request(`/works/${workId}/like`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
     expect(like.status).toBe(302);
-    const detail = await (await app.request(`/karya/${karyaId}`, { headers: { cookie } })).text();
+    const detail = await (await app.request(`/works/${workId}`, { headers: { cookie } })).text();
     expect(detail).toContain('<span id="like-count">1</span>');
 
     // Jadikan admin (di server lewat CLI; di test langsung ke model).
@@ -133,14 +133,14 @@ describe("Workers — jalur D1 + R2", () => {
     const adminId = (await users.idByUsername("admin"))!;
     await users.setRole(adminId, "admin");
 
-    const takedown = await app.request(`/admin/works/${karyaId}/takedown`, {
+    const takedown = await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "Inappropriate imagery" }).toString(),
     });
     expect(takedown.status).toBe(302);
 
-    // Publik (tanpa cookie) tidak melihat karyanya lagi.
+    // Publik (tanpa cookie) tidak melihat worknya lagi.
     const guest = await app.request("/");
     expect(guest.status).toBe(200);
     expect(await guest.text()).not.toContain("Moderated Work");
@@ -155,7 +155,7 @@ describe("Workers — jalur D1 + R2", () => {
       "/layouts/admin",
       "/partials/errors",
       "/homepage/index",
-      "/studio/karya/slots",
+      "/studio/works/slots",
       "/admin/dashboard",
     ]) {
       expect(names).toContain(expected);

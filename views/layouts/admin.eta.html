@@ -29,7 +29,7 @@
           <%~ link("dashboard", "/admin", "bxs-dashboard", "Overview") %>
           <%~ link("works", "/admin/works", "bx-collection", "Works") %>
           <%~ link("users", "/admin/users", "bx-group", "Users") %>
-          <%~ link("log", "/admin/log", "bx-history", "Activity log") %>
+          <%~ link("log", "/admin/logs", "bx-history", "Activity log") %>
         </nav>
         <div class="p-4 border-t border-white/10 space-y-2">
           <% if (it.user) { %>
@@ -76,7 +76,7 @@
           <a href="/admin" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "dashboard" ? "bg-white/10 font-medium" : "text-slate-300" %>"><i class="bx bxs-dashboard"></i> Overview</a>
           <a href="/admin/works" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "works" ? "bg-white/10 font-medium" : "text-slate-300" %>"><i class="bx bx-collection"></i> Works</a>
           <a href="/admin/users" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "users" ? "bg-white/10 font-medium" : "text-slate-300" %>"><i class="bx bx-group"></i> Users</a>
-          <a href="/admin/log" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "log" ? "bg-white/10 font-medium" : "text-slate-300" %>"><i class="bx bx-history"></i> Log</a>
+          <a href="/admin/logs" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "log" ? "bg-white/10 font-medium" : "text-slate-300" %>"><i class="bx bx-history"></i> Log</a>
         </nav>
       </div>
 

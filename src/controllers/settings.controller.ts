@@ -26,11 +26,11 @@ export function settingsController(db: Db) {
 
   // GET /studio/settings — settings page (profile + public profile + account)
   app.get("/settings", requireAuth(db), async (c) => {
-    return view(c, "studio/settings", { profil: await users.findPublic(c.get("userId")) });
+    return view(c, "studio/settings", { profile: await users.findPublic(c.get("userId")) });
   });
 
-  // Legacy: settings used to live at /studio/profil
-  app.get("/profil", (c) => c.redirect("/studio/settings", 301));
+  // Legacy: settings used to live at /studio/profile
+  app.get("/profile", (c) => c.redirect("/studio/settings", 301));
 
   // POST /studio/settings — update full name & bio
   app.post("/settings", requireAuth(db), async (c) => {

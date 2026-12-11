@@ -8,7 +8,7 @@
     </h1>
     <p class="text-sm text-slate-500 mt-1">Here's what's happening in your studio today.</p>
   </div>
-  <a href="/studio/publications"
+  <a href="/studio/works"
     class="inline-flex items-center gap-1.5 bg-studio-gold text-studio-navy font-extrabold text-sm px-4 py-2 rounded-xl hover:bg-studio-gold-deep hover:text-white">
     <i class="bx bx-plus text-lg"></i> New Work
   </a>
@@ -45,13 +45,13 @@
       <% it.incomplete.forEach(function (k) { %>
         <li class="flex flex-wrap items-center justify-between gap-2 bg-studio-paper border border-slate-200 rounded-xl px-4 py-2.5">
           <div class="min-w-0">
-            <p class="font-semibold text-sm text-studio-navy truncate"><%= k.judul %></p>
+            <p class="font-semibold text-sm text-studio-navy truncate"><%= k.title %></p>
             <div class="mt-1.5 h-1.5 w-40 bg-slate-200 rounded-full overflow-hidden">
               <div class="h-full bg-studio-gold rounded-full" style="width: <%= Math.round((k.present.length / 3) * 100) %>%"></div>
             </div>
             <p class="text-xs text-slate-500 mt-1">Missing: <%= k.missing.join(", ") %></p>
           </div>
-          <a href="/studio/karya/<%= k.id %>"
+          <a href="/studio/works/<%= k.id %>"
             class="inline-flex items-center gap-1 text-sm font-bold text-studio-navy hover:text-studio-gold-deep shrink-0">
             Continue <i class="bx bx-right-arrow-alt"></i>
           </a>
@@ -62,10 +62,10 @@
 <% } %>
 
 <section class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
-  <a href="/studio/publications" class="group bg-white border border-slate-200 rounded-2xl p-5 hover:border-studio-gold flex items-center gap-4">
+  <a href="/studio/works" class="group bg-white border border-slate-200 rounded-2xl p-5 hover:border-studio-gold flex items-center gap-4">
     <span class="w-12 h-12 rounded-2xl bg-studio-gold-soft text-studio-gold-deep flex items-center justify-center text-2xl group-hover:bg-studio-gold group-hover:text-studio-navy"><i class="bx bx-collection"></i></span>
     <span>
-      <span class="block font-bold text-studio-navy">My Publications</span>
+      <span class="block font-bold text-studio-navy">My Works</span>
       <span class="block text-sm text-slate-500">Browse, create and manage all your works.</span>
     </span>
   </a>

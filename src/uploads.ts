@@ -20,12 +20,12 @@ export function saveImage(
   return { ok: true, path: `${UPLOAD_PREFIX}/${crypto.randomUUID()}.${ext}` };
 }
 
-/** Simpan bytes ke storage aktif (disk di server, R2 di Workers). */
+/** Simpan bytes ke storage active (disk di server, R2 di Workers). */
 export async function putUpload(path: string, data: Uint8Array, contentType?: string): Promise<void> {
   await runtime().storage.put(path, data, contentType);
 }
 
-/** Simpan `File` dari form multipart ke storage aktif. */
+/** Simpan `File` dari form multipart ke storage active. */
 export async function putUploadFile(path: string, file: File): Promise<void> {
   await putUpload(path, new Uint8Array(await file.arrayBuffer()), file.type || undefined);
 }

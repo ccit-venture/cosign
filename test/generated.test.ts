@@ -28,14 +28,14 @@ test("migrations/d1/0001_init.sql sinkron dengan src/data/schema.ts", () => {
   for (const table of [
     "users",
     "sessions",
-    "karya",
-    "karya_parts",
-    "karya_slots",
+    "work",
+    "work_parts",
+    "work_slots",
     "likes",
     "comments",
     "moderation_log",
     "follows",
-    "karya_assets",
+    "work_assets",
   ]) {
     expect(SCHEMA_SQL).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
   }

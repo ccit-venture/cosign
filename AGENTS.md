@@ -5,10 +5,10 @@ tidak merusak struktur, path import, atau konvensi yang sudah ada.
 
 ## Ringkasan Proyek
 
-Platform portofolio anak **Creative Media (CM)** — share karya, explore karya
-teman, like, dan punya halaman profil publik. Konsep karya ala **blush.design**:
-setiap karya disusun dari **bagian-bagian gambar** (`head`, `body`,
-`background`) yang di-upload dan bisa di-custom (pilih part per kategori +
+Platform portofolio anak **Creative Media (CM)** — share work, explore work
+teman, like, dan punya halaman profile publik. Konsep work ala **blush.design**:
+setiap work disusun dari **bagian-bagian gambar** (`head`, `body`,
+`background`) yang di-upload dan bisa di-custom (pilih part per category +
 toggle visibilitas).
 
 Stack: **Bun + Hono + Eta (template engine) + SQLite + Tailwind + vanilla JS** —
@@ -46,7 +46,7 @@ src/
 ├── index.ts                # entry server Bun (3000). JANGAN taruh logika bisnis di sini
 ├── worker.ts               # entry Cloudflare Workers (D1 + R2 + assets binding)
 ├── app.ts                  # createApp(db, {csrfOrigin, assets}) — netral platform
-├── runtime.ts              # tipe Db {driver, kind} + storage/password aktif
+├── runtime.ts              # type Db {driver, kind} + storage/password active
 ├── data/                   # DATA LAYER — semua async
 │   ├── types.ts            #   kontrak SqlDriver (all/get/run/exec/withTransaction)
 │   ├── bun-sqlite.ts       #   driver bun:sqlite (server/Docker/test)
@@ -61,26 +61,27 @@ src/
 ├── models/                 # MODEL — query SQL. Satu class per tabel/domain
 │   ├── user.model.ts       #   users (auth)
 │   ├── session.model.ts    #   sessions
-│   ├── karya.model.ts      #   karya + karya_parts + likes (parts, likeCount)
+│   ├── work.model.ts       #   works + work_parts + work_slots + likes
 │   └── follow.model.ts     #   follows (toggle, counts, feed personal)
 ├── controllers/            # CONTROLLER — parse form → model → view/redirect
 │   ├── auth.controller.ts  #   /studio/login, /studio/register, /studio/logout
-│   ├── settings.controller.ts # /studio/settings — profil, bio, avatar
+│   ├── settings.controller.ts # /studio/settings — profile, bio, avatar
 │   ├── admin.controller.ts #   /admin/* — moderasi (admin only)
-│   ├── page.controller.ts  #   GET / (explore), /profil/:username, /feed + follow
-│   └── karya.controller.ts #   karyaAdminController (mounted /studio) +
-│                           #   karyaPublicController (mounted /) — detail/customizer + like
+│   ├── page.controller.ts  #   GET / (explore), /profile/:username, /feed + follow
+│   └── work.controller.ts  #   workAdminController (mounted /studio) +
+│                           #   workPublicController (mounted /) — detail/customizer + like
 ├── middleware/
 │   ├── auth.middleware.ts  # getUserId / createSession / destroySession / requireAuth / redirectIfAuthenticated
 │   └── locals.middleware.ts # inject user + flash ke context untuk semua halaman
 └── routes/
-    └── web.ts              # pasang controller + injectLocals(db)
+    ├── web.ts              # pasang controller + injectLocals(db)
+    └── legacy.ts           # 301 URL Indonesia lama → English (jangan dihapus)
 views/                      # VIEW — template Eta
 ├── layouts/                # admin.eta.html & homepage.eta.html (pakai it.body)
-├── partials/               # navbar, errors, karya-card (komposisi ter-layer)
-├── admin/                  # dashboard, works/, users/, log
-├── studio/                 # dashboard, publications, settings, auth/, karya/
-└── homepage/               # index (explore), karya (customizer), profil
+├── partials/               # navbar, errors, work-card (komposisi ter-layer)
+├── admin/                  # dashboard, works/, users/, logs
+├── studio/                 # dashboard, works, settings, auth/, works/
+└── homepage/               # index (explore), work (customizer), profile
 public/                     # aset statis: style.css (Tailwind), customizer.js
 uploads/                    # gambar part hasil upload (di-gitignore)
 test/                       # unit test
@@ -99,39 +100,64 @@ test/                       # unit test
 - **Konten halaman masuk ke layout via `it.body`** (bukan `it.content`).
 - Escape otomatis default (`<%=`). Gunakan `<%~` HANYA untuk HTML mentah
   (contoh: flash/navbar via include).
-- Judul halaman: `<% it.title = "..." %>` di baris atas halaman.
+- Title halaman: `<% it.title = "..." %>` di baris atas halaman.
 - **UI web wajib Bahasa Inggris** (label, flash, placeholder, dll).
-- Render di controller via `view(c, "homepage/karya", { karya, byCategory })`
+- Render di controller via `view(c, "homepage/work", { work, byCategory })`
   dari `src/view.ts`.
 
-### Karya & Parts (blush.design)
+### Work & Parts (blush.design)
 
-- `karya`: judul, deskripsi, kategori (`KATEGORI_LIST` di
+- `work`: title, description, category (`CATEGORY_LIST` di
   `src/controllers/page.controller.ts`), dibuat tanpa media.
-- `karya_parts`: part gambar per kategori — **hanya** `head`, `body`,
-  `background` (`PART_KATEGORI` di `src/controllers/karya.controller.ts`).
-  JANGAN menambah kategori lain tanpa mengubah konstanta ini.
-- Upload part: multipart → validasi `saveImage()` (whitelist
+- `work_parts`: part gambar per category — **hanya** `head`, `body`,
+  `background` (`PART_CATEGORY` di `src/controllers/work.controller.ts`).
+  JANGAN menambah category lain tanpa mengubah konstanta ini.- Upload part: multipart → validasi `saveImage()` (whitelist
   jpeg/png/gif/webp, maks **20MB**) → `uploads/<uuid>.<ext>` → `addPart()`.
-- **Owner check wajib**: semua route admin karya memeriksa
+- **Owner check wajib**: semua route admin work memeriksa
   `isOwner(item, userId)` — jangan hapus guard ini.
-- Komposisi ter-layer: `latestParts()` (part terbaru per kategori) untuk
-  kartu explore/profil & preview customizer; `partsByCategory()` untuk
+- Komposisi ter-layer: `latestParts()` (part terbaru per category) untuk
+  kartu explore/profile & preview customizer; `partsByCategory()` untuk
   picker part. Lihat `src/composition.ts`.
-- Hapus karya = hapus baris DB **dan semua file part**
+- Hapus work = hapus baris DB **dan semua file part**
   (`unlinkSync(media_path)`).
 - Customizer (`public/customizer.js`): klik thumbnail part → swap layer
-  (`data-kategori`/`data-src`), checkbox `.layer-toggle` → show/hide layer.
+  (`data-category`/`data-src`), checkbox `.layer-toggle` → show/hide layer.
+
+### Penamaan: English-only di permukaan publik (kritis!)
+
+Sejak rename pra-beta, **URL, nama field form, query param, identifier
+controller/model, dan nama tabel/kolom DB semuanya English**. Label Indonesia
+di UI boleh, tapi tidak ada nama teknis berbahasa Indonesia.
+
+- Path: `/works`, `/works/:id`, `/works/:id/slots`, `/profile/:username`,
+  `/admin/logs`, `/studio/works/*`. Query param: `?category=`, `?q=`, `?sort=`.
+- Field form: `title`, `description`, `category`, `type`, `name`, `media`,
+  `reason`, `label`, `order`, `anchor_x/y`, `width_ratio`, `z_index`.
+- Tabel/kolom: `works`(title, description, category, type), `work_parts`,
+  `work_slots`, `work_assets`, `likes(work_id, user_id)`, `comments`.
+- Nilai `category`/part tetap slug English (`design`, `head`, …); alias
+  Indonesia lama (`desain`, `kepala`, `badan`) **hanya** hidup di
+  `CATEGORY_ALIASES`/`PART_ALIASES` dan `migrate.ts` — jangan dihapus, itu
+  jalur data lama.
+- **URL lama wajib tetap hidup**: `src/routes/legacy.ts` memberi 301 dari
+  `/karya*` → `/works*`, `/profil*` → `/profile*`, `/studio/publications*` →
+  `/studio/works*`, `/admin/log` → `/admin/logs`, dan `?kategori=` →
+  `?category=`. Tambah entri di situ kalau ada URL publik yang pindah lagi.
+- `migrate.ts` punya `renameLegacySchema()`: DB lama (tabel/kolom Indonesia)
+  di-rename di tempat **sebelum** `SCHEMA_SQL` dijalankan. Jangan hapus —
+  tanpa itu DB lama akan mendapat tabel English kosong dan datanya seperti
+  hilang. Untuk D1 yang sudah terlanjur dibuat, `migrations/d1/0001_init.sql`
+  berubah: buat ulang database D1-nya (pre-beta belum ada data produksi).
 
 ### Routing (kritis!)
 
-- `karyaAdminController` di-mount di `/studio` → internal path **relatif**
-  (`""` → `/studio`, `"publications"`, `"karya/:id"`, dst) → `/studio/*`.
-- `karyaPublicController` di-mount di `/` → internal `"karya/:id"` → `/karya/:id`.
+- `workAdminController` di-mount di `/studio` → internal path **relatif**
+  (`""` → `/studio`, `"works"`, `"works/:id"`, dst) → `/studio/*`.
+- `workPublicController` di-mount di `/` → internal `"works/:id"` → `/works/:id`.
 - **JANGAN mount controller yang sama di dua prefix** jika hasil path-nya
   tumpang tindih — route pertama yang menang dan menyebabkan bug (pernah
-  terjadi: `/studio/karya/:id` ketimpa handler customizer).
-- Hapus karya/part: gunakan route POST khusus (`/delete`), bukan method DELETE.
+  terjadi: `/studio/works/:id` ketimpa handler customizer).
+- Hapus work/part: gunakan route POST khusus (`/delete`), bukan method DELETE.
 
 ### Form & Request
 
@@ -178,8 +204,8 @@ test/                       # unit test
   Workers (D1, `src/worker.ts`). Driver Supabase sudah **dihapus** — jangan
   menambahkan guard `if (!db.sqlite)` model lama.
 - **Admin**: `/admin/*` dijaga `requireAdmin(db)` — guest → `302 /studio/login`,
-  member → `403`. Aksi moderasi: `karya.takedown` (soft delete, ada alasan),
-  `user.suspend` (sesi dihapus, karya ikut disembunyikan). Semua aksi dicatat di
+  member → `403`. Aksi moderasi: `work.takedown` (soft delete, ada alasan),
+  `user.suspend` (sesi dihapus, work ikut disembunyikan). Semua aksi dicatat di
   `moderation_log`. Admin pertama dibuat via CLI: `bun run admin:grant <username>`.
 - CSRF: `hono/csrf` origin-check via `CSRF_ORIGIN` env (default
   `http://localhost:3000`). Form POST dari origin lain → 403.
@@ -214,17 +240,17 @@ alur yang sama lewat jalur Worker (D1 tiruan + R2 memori + PBKDF2) untuk menjaga
 kedua runtime tetap kompatibel. Request test form POST wajib menyertakan header
 `origin: http://localhost:3000` (csrf) — lihat `formHeaders` di
 `test/helpers.ts`. Upload test memakai `FormData` + `File`; file hasil test
-dibersihkan (hapus karya/part = file ikut terhapus).
+dibersihkan (hapus work/part = file ikut terhapus).
 
 ## Hal yang Sering Salah
 
 - **Mode vector (layer SVG)** — panduan untuk tim desain ada di
-  `/studio/publications/vector-guide` (`views/studio/vector-guide.eta.html`).
+  `/studio/works/vector-guide` (`views/studio/vector-guide.eta.html`).
   Standarnya: satu artboard, tiap layer digambar di posisi final, satu file per
-  layer, nama `layer.varian.svg`, prefix angka = urutan tumpukan. Sanitasi
+  layer, name `layer.varian.svg`, prefix angka = urutan tumpukan. Sanitasi
   `src/svg.ts` (allowlist) wajib dilalui sebelum file disimpan — jangan menulis
   SVG mentah ke `uploads/`. Sampel acuan hidup di `src/vector-sample-pack.ts`
-  dan disajikan sebagai unduhan (`/studio/publications/vector-guide/pack.zip`,
+  dan disajikan sebagai unduhan (`/studio/works/vector-guide/pack.zip`,
   `src/zip.ts`) — jangan menambah dependency hanya untuk membuat zip.
 
 - **Menambahkan JSON API / fetch ke endpoint JSON** — project ini form POST
@@ -233,18 +259,22 @@ dibersihkan (hapus karya/part = file ikut terhapus).
 - **Pakai `it.content` di layout** — Eta v4 mengirim body sebagai `it.body`.
 - **Mount controller sama di dua prefix dengan path tumpang tindih** — route
   pertama menang, halaman salah. Pisahkan admin & publik controller.
-- **Mengubah `KATEGORI_LIST` / `PART_KATEGORI`** tanpa sinkron di form/view.
+- **Mengubah `CATEGORY_LIST` / `PART_CATEGORY`** tanpa sinkron di form/view.
   Nilainya **slug Inggris** (`design`, `illustration`, `photography`,
   `motion`, `other`; part: `head`, `body`, `background`) — URL filter
   memakai `?category=`. Alias Indonesia lama dinormalisasi lewat
-  `KATEGORI_ALIASES` / `PART_ALIASES`, dan `migrate()` ikut merapikan
+  `CATEGORY_ALIASES` / `PART_ALIASES`, dan `migrate()` ikut merapikan
   baris lama di DB.
-- **Upload tanpa validasi tipe/ukuran** — wajib lewat `saveImage()`
+- **Menambah nama baru berbahasa Indonesia** (URL, field form, kolom DB,
+  identifier) — permukaan publik sudah English; lihat "Penamaan: English-only".
+- **Menghapus `src/routes/legacy.ts` atau `renameLegacySchema()`** — bookmark
+  lama jadi 404 dan DB lama kehilangan datanya. Keduanya murah, biarkan.
+- **Upload tanpa validasi type/ukuran** — wajib lewat `saveImage()`
   (gambar saja, ≤ 20MB).
-- **Menghapus owner check** — user lain bisa menghapus karya/part orang lain.
-- **Menambah part kategori baru** — wajib sinkron: konstanta controller,
-  label view (`labels` di `studio/karya/show` & `homepage/karya`), dan
-  `karya-card` layer.
+- **Menghapus owner check** — user lain bisa menghapus work/part orang lain.
+- **Menambah part category baru** — wajib sinkron: konstanta controller,
+  label view (`labels` di `studio/works/show` & `homepage/work`), dan
+  `work-card` layer.
 - **Mengedit `public/style.css` langsung** — itu hasil compile Tailwind. Ubah
   `src/styles/input.css` lalu `bun run build:css`.
 - **Memanggil method model tanpa `await`** — semua method model async

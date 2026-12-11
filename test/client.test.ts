@@ -17,35 +17,35 @@ const png = (name: string) => new File([new Uint8Array(33)], name, { type: "imag
 async function mountBuilder(variants = 2) {
   const app = await createTestApp();
   const cookie = await registerUser(app);
-  const create = await app.request("/studio/publications", {
+  const create = await app.request("/studio/works", {
     method: "POST",
     headers: { cookie, ...formPostHeaders },
-    body: new URLSearchParams({ judul: "Dom", deskripsi: "", kategori: "design" }).toString(),
+    body: new URLSearchParams({ title: "Dom", description: "", category: "design" }).toString(),
   });
-  const karyaId = create.headers.get("location")!.split("/").pop()!;
-  await app.request(`/studio/karya/${karyaId}/canvas`, {
+  const workId = create.headers.get("location")!.split("/").pop()!;
+  await app.request(`/studio/works/${workId}/canvas`, {
     method: "POST",
     headers: { cookie, ...formPostHeaders },
     body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
   });
-  await app.request(`/studio/karya/${karyaId}/slots`, {
+  await app.request(`/studio/works/${workId}/slots`, {
     method: "POST",
     headers: { cookie, ...formPostHeaders },
     body: new URLSearchParams({ label: "Legs" }).toString(),
   });
-  const initial = await (await app.request(`/studio/karya/${karyaId}/slots`, { headers: { cookie } })).text();
+  const initial = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
   const slotId = initial.match(/action="[^"]*\/slots\/([0-9a-f-]+)\/parts"/)?.[1]!;
 
   const form = new FormData();
   for (let i = 0; i < variants; i++) form.append("media", png(`v${i}.png`));
-  await app.request(`/studio/karya/${karyaId}/slots/${slotId}/parts`, {
+  await app.request(`/studio/works/${workId}/slots/${slotId}/parts`, {
     method: "POST",
     headers: { cookie, ...formHeaders },
     body: form,
   });
 
-  const html = await (await app.request(`/studio/karya/${karyaId}/slots`, { headers: { cookie } })).text();
-  const win = new Window({ url: `http://localhost:3000/studio/karya/${karyaId}/slots` });
+  const html = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+  const win = new Window({ url: `http://localhost:3000/studio/works/${workId}/slots` });
   win.document.write(html);
 
   const compose = win.document.getElementById("compose")!;
@@ -94,7 +94,7 @@ async function mountBuilder(variants = 2) {
     thumbs()[index]!.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
   };
 
-  return { app, cookie, karyaId, slotId, win, compose, field, dragCanvas, thumbs, clickThumb, canvasImage };
+  return { app, cookie, workId, slotId, win, compose, field, dragCanvas, thumbs, clickThumb, canvasImage };
 }
 
 describe("canvas editor (DOM)", () => {

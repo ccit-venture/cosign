@@ -8,7 +8,7 @@
 export type SqlValue = string | number | bigint | boolean | null | Uint8Array;
 
 export interface SqlDriver {
-  /** Nama driver — dipakai `/health` dan pesan error. */
+  /** Name driver — dipakai `/health` dan pesan error. */
   readonly kind: "sqlite" | "d1";
 
   all<T = Record<string, unknown>>(sql: string, params?: SqlValue[]): Promise<T[]>;

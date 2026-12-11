@@ -25,13 +25,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS karya (
+CREATE TABLE IF NOT EXISTS works (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  judul TEXT NOT NULL,
-  deskripsi TEXT,
-  kategori TEXT,
-  tipe TEXT NOT NULL DEFAULT '2d',            -- '2d' | '3d'
+  title TEXT NOT NULL,
+  description TEXT,
+  category TEXT,
+  type TEXT NOT NULL DEFAULT '2d',            -- '2d' | '3d'
   status TEXT NOT NULL DEFAULT 'published',   -- 'published' | 'taken_down'
   takedown_reason TEXT,
   takedown_by TEXT,
@@ -41,10 +41,10 @@ CREATE TABLE IF NOT EXISTS karya (
   created_at TEXT DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS karya_parts (
+CREATE TABLE IF NOT EXISTS work_parts (
   id TEXT PRIMARY KEY,
-  karya_id TEXT NOT NULL,
-  kategori TEXT NOT NULL,                     -- 'head' | 'body' | 'background'
+  work_id TEXT NOT NULL,
+  category TEXT NOT NULL,                     -- 'head' | 'body' | 'background'
   media_path TEXT NOT NULL,
   media_type TEXT,
   slot_id TEXT,
@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS karya_parts (
   created_at TEXT DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS karya_slots (
+CREATE TABLE IF NOT EXISTS work_slots (
   id TEXT PRIMARY KEY,
-  karya_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
   slot_key TEXT NOT NULL,
   label TEXT NOT NULL,
   z_index INTEGER NOT NULL DEFAULT 0,
@@ -71,23 +71,23 @@ CREATE TABLE IF NOT EXISTS karya_slots (
   size_ratio REAL,
   created_at TEXT DEFAULT (datetime('now'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_karya_slots_key ON karya_slots(karya_id, slot_key);
-CREATE INDEX IF NOT EXISTS idx_karya_slots_z ON karya_slots(karya_id, z_index);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_work_slots_key ON work_slots(work_id, slot_key);
+CREATE INDEX IF NOT EXISTS idx_work_slots_z ON work_slots(work_id, z_index);
 
 CREATE TABLE IF NOT EXISTS likes (
-  karya_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
-  PRIMARY KEY (karya_id, user_id)
+  PRIMARY KEY (work_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY,
-  karya_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   body TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_comments_karya ON comments(karya_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_comments_work ON comments(work_id, created_at);
 
 CREATE TABLE IF NOT EXISTS moderation_log (
   id TEXT PRIMARY KEY,
@@ -109,10 +109,10 @@ CREATE TABLE IF NOT EXISTS follows (
 );
 CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id);
 
-CREATE TABLE IF NOT EXISTS karya_assets (
+CREATE TABLE IF NOT EXISTS work_assets (
   id TEXT PRIMARY KEY,
-  karya_id TEXT NOT NULL,
-  nama TEXT,
+  work_id TEXT NOT NULL,
+  name TEXT,
   media_path TEXT NOT NULL,
   media_type TEXT,
   created_at TEXT DEFAULT (datetime('now'))

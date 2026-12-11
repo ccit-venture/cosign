@@ -1,13 +1,13 @@
 <% layout("/layouts/studio") %>
-<% it.title = "Manage 3D Assets — " + it.karya.judul; it.active = "publications"; %>
+<% it.title = "Manage 3D Assets — " + it.work.title; it.active = "works"; %>
 
 <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
   <div class="min-w-0">
-    <a href="/studio/publications" class="text-xs font-semibold text-slate-500 hover:text-studio-navy"><i class="bx bx-arrow-back"></i> Publications</a>
-    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-studio-navy truncate"><%= it.karya.judul %></h1>
+    <a href="/studio/works" class="text-xs font-semibold text-slate-500 hover:text-studio-navy"><i class="bx bx-arrow-back"></i> Works</a>
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-studio-navy truncate"><%= it.work.title %></h1>
     <p class="text-xs text-slate-500 mt-1">Upload 3D assets for this work. Allowed: GLB, GLTF, OBJ, FBX, STL, USDZ (max 50MB each). GLB is recommended — it packs textures in one file.</p>
   </div>
-  <a href="/karya/<%= it.karya.id %>" target="_blank" rel="noopener"
+  <a href="/works/<%= it.work.id %>" target="_blank" rel="noopener"
     class="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-4 py-2 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-100 shrink-0">
     <i class="bx bx-show"></i> View & rotate in 3D
   </a>
@@ -15,11 +15,11 @@
 
 <section class="bg-white border border-slate-200 rounded-2xl p-5 mb-5">
   <h2 class="font-bold text-studio-navy flex items-center gap-1.5"><i class="bx bx-cube text-xl text-studio-gold-deep"></i> Upload 3D asset</h2>
-  <form method="post" action="/studio/karya/<%= it.karya.id %>/3d" enctype="multipart/form-data"
+  <form method="post" action="/studio/works/<%= it.work.id %>/3d" enctype="multipart/form-data"
     class="flex flex-wrap items-end gap-3 mt-3">
     <div class="flex-1 min-w-[12rem]">
       <label class="block text-sm font-medium mb-1">Asset name (optional)</label>
-      <input name="nama" placeholder="e.g. Main model"
+      <input name="name" placeholder="e.g. Main model"
         class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-studio-gold" />
       <p class="text-[11px] text-slate-400 mt-1">Only used when uploading one file; multiple files keep their own names.</p>
     </div>
@@ -40,16 +40,16 @@
           <div class="min-w-0 flex items-center gap-3">
             <span class="w-10 h-10 rounded-xl bg-studio-gold-soft flex items-center justify-center shrink-0"><i class="bx bx-cube text-xl text-studio-gold-deep"></i></span>
             <div class="min-w-0">
-              <p class="font-medium text-sm truncate"><%= a.nama || "Untitled asset" %></p>
+              <p class="font-medium text-sm truncate"><%= a.name || "Untitled asset" %></p>
               <div class="flex items-center gap-3 text-xs">
-                <a href="/karya/<%= it.karya.id %>#asset-<%= a.id %>" target="_blank" rel="noopener"
+                <a href="/works/<%= it.work.id %>#asset-<%= a.id %>" target="_blank" rel="noopener"
                   class="text-studio-navy font-semibold hover:underline"><i class="bx bx-rotate-ccw"></i> Preview 3D</a>
                 <a href="<%= src %>" target="_blank" rel="noopener"
                   class="text-slate-500 font-semibold hover:underline"><i class="bx bx-download"></i> Download</a>
               </div>
             </div>
           </div>
-          <form method="post" action="/studio/karya/<%= it.karya.id %>/3d/<%= a.id %>/delete"
+          <form method="post" action="/studio/works/<%= it.work.id %>/3d/<%= a.id %>/delete"
             data-confirm="Delete this asset?">
             <button type="submit" class="text-rose-600 hover:underline text-sm font-semibold"><i class="bx bx-trash"></i> Delete</button>
           </form>
@@ -61,22 +61,22 @@
 
 <details class="bg-white border border-slate-200 rounded-2xl p-5">
   <summary class="font-bold text-studio-navy cursor-pointer list-none flex items-center gap-1.5"><i class="bx bx-edit text-lg text-studio-gold-deep"></i> Edit details</summary>
-  <form method="post" action="/studio/karya/<%= it.karya.id %>/edit" class="space-y-3 mt-4">
+  <form method="post" action="/studio/works/<%= it.work.id %>/edit" class="space-y-3 mt-4">
     <div>
       <label class="block text-sm font-medium mb-1">Title</label>
-      <input name="judul" required value="<%= it.karya.judul %>"
+      <input name="title" required value="<%= it.work.title %>"
         class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold" />
     </div>
     <div>
       <label class="block text-sm font-medium mb-1">Description</label>
-      <textarea name="deskripsi" rows="3"
-        class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold"><%= it.karya.deskripsi || "" %></textarea>
+      <textarea name="description" rows="3"
+        class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold"><%= it.work.description || "" %></textarea>
     </div>
     <div>
       <label class="block text-sm font-medium mb-1">Category</label>
-      <select name="kategori" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
-        <% it.workKategoriList.forEach(function (k) { %>
-          <option value="<%= k %>" <%= it.karya.kategori === k ? "selected" : "" %>><%= k %></option>
+      <select name="category" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
+        <% it.workCategoryList.forEach(function (k) { %>
+          <option value="<%= k %>" <%= it.work.category === k ? "selected" : "" %>><%= k %></option>
         <% }) %>
       </select>
     </div>

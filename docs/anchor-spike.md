@@ -1,6 +1,6 @@
 # Anchor composition — spike (bisa dites)
 
-Status: **prototipe jalan di branch `feat/svg-multipart`**, belum di-commit.
+Status: **prototype jalan di branch `feat/svg-multipart`**, belum di-commit.
 Menggantikan asumsi §1 #4 di [`plan-svg-multipart.md`](./plan-svg-multipart.md)
 ("semua part wajib `viewBox` identik") dengan model **anchor**.
 
@@ -27,30 +27,30 @@ studio, halaman publik, dan export canvas.
 ## 2. Model data
 
 ```sql
--- kanvas acuan per karya
-ALTER TABLE karya ADD COLUMN view_box TEXT NOT NULL DEFAULT '0 0 900 1200';
+-- kanvas acuan per work
+ALTER TABLE work ADD COLUMN view_box TEXT NOT NULL DEFAULT '0 0 900 1200';
 
-CREATE TABLE karya_slots (
-  id, karya_id, slot_key, label,
+CREATE TABLE work_slots (
+  id, work_id, slot_key, label,
   z_index INTEGER,      -- urutan tumpukan
   swappable INTEGER,    -- 0 = pengunjung tidak boleh ganti
   anchor_x REAL, anchor_y REAL
 );
 
-ALTER TABLE karya_parts ADD COLUMN slot_id TEXT;
-ALTER TABLE karya_parts ADD COLUMN anchor_x REAL, anchor_y REAL;
-ALTER TABLE karya_parts ADD COLUMN width_ratio REAL;
-ALTER TABLE karya_parts ADD COLUMN natural_w INTEGER, natural_h INTEGER;
-ALTER TABLE karya_parts ADD COLUMN is_default INTEGER;
+ALTER TABLE work_parts ADD COLUMN slot_id TEXT;
+ALTER TABLE work_parts ADD COLUMN anchor_x REAL, anchor_y REAL;
+ALTER TABLE work_parts ADD COLUMN width_ratio REAL;
+ALTER TABLE work_parts ADD COLUMN natural_w INTEGER, natural_h INTEGER;
+ALTER TABLE work_parts ADD COLUMN is_default INTEGER;
 ```
 
-`karya_parts.kategori` **tetap** diisi (mirror `slot_key`) supaya kartu explore
-dan profil yang lama tidak perlu diubah.
+`work_parts.category` **tetap** diisi (mirror `slot_key`) supaya kartu explore
+dan profile yang lama tidak perlu diubah.
 
 ### Migrasi
 
 `migrate()` menjalankan `backfillSlots()`:
-- setiap part lama (`slot_id IS NULL`) dibuatkan slot sesuai `kategori`
+- setiap part lama (`slot_id IS NULL`) dibuatkan slot sesuai `category`
   dengan preset layout lama (background = 100% cover, body = 60% bawah,
   head = 40% atas);
 - baris terbaru per slot ditandai `is_default = 1`;
@@ -93,26 +93,26 @@ Semua tetap form POST + PRG, owner-check dipertahankan.
 
 | Route | Fungsi |
 |---|---|
-| `GET /studio/karya/:id/slots` | slot builder (preview + slot + varian) |
-| `POST /studio/karya/:id/canvas` | set kanvas (`canvas_w`, `canvas_h`) |
-| `POST /studio/karya/:id/slots` | tambah slot (label, z, mount, swappable) |
+| `GET /studio/works/:id/slots` | slot builder (preview + slot + varian) |
+| `POST /studio/works/:id/canvas` | set kanvas (`canvas_w`, `canvas_h`) |
+| `POST /studio/works/:id/slots` | tambah slot (label, z, mount, swappable) |
 | `POST …/slots/:sid/edit` | ubah label / z / mount / swappable |
 | `POST …/slots/:sid/delete` | hapus slot + semua file varian |
 | `POST …/slots/:sid/parts` | **upload multi-file** + anchor + lebar |
 | `POST …/slots/:sid/parts/:pid/default` | tandai varian default |
 | `POST …/slots/:sid/parts/:pid/delete` | hapus satu varian (dulu **tidak ada**, UI menunjuk ke route kosong → 404) |
 | `POST …/slots/:sid/parts/:pid/box` | re-anchor varian tanpa upload ulang |
-| `POST /studio/karya/:id/layout` | simpan hasil drag/resize (satu form, banyak slot) |
-| `POST /studio/karya/:id/slots/reorder` | urutan tumpukan (depan dulu), z dinormalkan |
-| `POST /studio/karya/:id/layers/drop` | drag & drop: satu file = satu layer baru |
+| `POST /studio/works/:id/layout` | simpan hasil drag/resize (satu form, banyak slot) |
+| `POST /studio/works/:id/slots/reorder` | urutan tumpukan (depan dulu), z dinormalkan |
+| `POST /studio/works/:id/layers/drop` | drag & drop: satu file = satu layer baru |
 
 `…/toggle-lock` dan `…/parts/:pid/default` mengembalikan **fragmen kartu**
 (200 + `HX-Trigger`) bila request membawa `HX-Request: true`, dan tetap 302 bila
 tidak — jadi jalur tanpa JavaScript tidak berubah.
 | `POST …/slots/:sid/toggle-lock` | lock/unlock tray pengunjung (satu klik) |
 
-Route lama `POST /studio/karya/:id/parts` (satu file, `kategori`) **masih
-jalan**: kategori dipetakan ke slot (dibuat otomatis) dengan preset lama.
+Route lama `POST /studio/works/:id/parts` (satu file, `category`) **masih
+jalan**: category dipetakan ke slot (dibuat otomatis) dengan preset lama.
 
 ## 4b. Editor kanvas (drag & resize)
 
@@ -120,8 +120,8 @@ Preview di slot builder sekarang bisa **diklik lalu digeser**, dengan **dua leve
 
 | Mode | Yang diedit | Efek |
 |---|---|---|
-| **This variant** (default) | `karya_parts.anchor_x/anchor_y` (+ `width_ratio` + `size_override`) | hanya varian yang sedang dipreview yang bergeser |
-| **All variants** | `karya_slots.anchor_x/anchor_y` (+ `size_ratio`) | semua varian slot itu ikut bergeser |
+| **This variant** (default) | `work_parts.anchor_x/anchor_y` (+ `width_ratio` + `size_override`) | hanya varian yang sedang dipreview yang bergeser |
+| **All variants** | `work_slots.anchor_x/anchor_y` (+ `size_ratio`) | semua varian slot itu ikut bergeser |
 
 Ini penting: `kaki-1` dan `kaki-2` boleh butuh posisi berbeda karena gambar &
 crop-nya berbeda — dan posisi + skala badan di atasnya juga bisa berbeda.
@@ -159,17 +159,17 @@ Drag hanya menulis fraksi ke hidden input di `#layout-form`:
 - `slot_<slotId>_x|y|size` (level slot)
 - `part_<partId>_ax|ay|size` (level varian; `size` kosong = ikut slot lagi)
 
-lalu **Save layout** mengirim satu form POST ke `POST /studio/karya/:id/layout`.
-Controller mem-parse nama field, memverifikasi slot/part memang milik karya itu,
+lalu **Save layout** mengirim satu form POST ke `POST /studio/works/:id/layout`.
+Controller mem-parse name field, memverifikasi slot/part memang milik work itu,
 meng-clamp (`slot x,y` 0..1; `part ax,ay` −1..2 agar bagian yang ter-crop tetap
 bisa ditempel; `size` 0.01..3), dan menyimpan. Tidak ada `fetch()`, tidak ada
 route `/api/*`.
 
 ### Kenapa lebar pindah ke slot
 
-Sebelumnya lebar hanya per-part (`karya_parts.width_ratio`). Kalau drag-resize
+Sebelumnya lebar hanya per-part (`work_parts.width_ratio`). Kalau drag-resize
 mengubah lebar per-part, tiap varian akan beda skala. Karena itu
-`karya_slots.size_ratio` (nullable) sekarang menang; `part.width_ratio` tetap
+`work_slots.size_ratio` (nullable) sekarang menang; `part.width_ratio` tetap
 dipakai sebagai fallback untuk data lama dan upload tanpa lebar eksplisit.
 Resolusi: `slot.size_ratio ?? part.width_ratio ?? 1`.
 
@@ -187,9 +187,9 @@ belakang (baris paling atas = paling depan), seperti panel layer di Canva/Figma:
 - label `z` di tiap baris ikut diperbarui, dan preview kanvas langsung
   menampilkan urutan baru (sebelum disimpan)
 - **Save order** mengirim satu form POST ke
-  `POST /studio/karya/:id/slots/reorder` dengan `order=<id,id,…>` (depan dulu)
+  `POST /studio/works/:id/slots/reorder` dengan `order=<id,id,…>` (depan dulu)
 
-Controller memverifikasi bahwa semua id milik karya itu, mengabaikan id asing
+Controller memverifikasi bahwa semua id milik work itu, mengabaikan id asing
 dan duplikat, menambahkan slot yang tidak dikirim ke belakang, lalu menormalkan
 ulang z-index menjadi `0, 10, 20, …` (jarak 10 supaya input z manual masih punya
 ruang di antara tetangga).
@@ -202,7 +202,7 @@ tetap ada di "Slot settings" sebagai jalan tanpa JavaScript.
 
 ## 4d. Lock / unlock satu klik
 
-"Lock" = `karya_slots.swappable = 0`: pengunjung hanya melihat varian default
+"Lock" = `work_slots.swappable = 0`: pengunjung hanya melihat varian default
 dan tidak mendapat tray. Sebelumnya ini cuma checkbox di dalam "Slot settings".
 
 Sekarang:
@@ -210,7 +210,7 @@ Sekarang:
 - tombol **Locked / Unlocked** di header tiap slot card (dengan ikon gembok,
   merah saat terkunci)
 - ikon gembok kecil di setiap baris **Layer order** untuk aksi cepat
-- keduanya `POST /studio/karya/:id/slots/:sid/toggle-lock` — tanpa JS, tanpa
+- keduanya `POST /studio/works/:id/slots/:sid/toggle-lock` — tanpa JS, tanpa
   input tersembunyi, cukup satu klik
 - flash mengonfirmasi: *"“Body” unlocked — visitors can swap this layer."*
 - checkbox di "Slot settings" tetap ada untuk yang lebih suka form
@@ -254,7 +254,7 @@ dibuat tanpa reload:
 |---|---|---|
 | ★ set default | fragmen kartu | draft: kartu di-swap; kanvas ditambal via `cosign:variant` |
 | Lock / Unlock | fragmen kartu | label tombol berubah |
-| **Add layer** (nama saja) | kartu baru + hidden field OOB + event `cosign:layers` | kartu & chip muncul (chip dikloning klien), kanvas tidak berubah |
+| **Add layer** (name saja) | kartu baru + hidden field OOB + event `cosign:layers` | kartu & chip muncul (chip dikloning klien), kanvas tidak berubah |
 | **Add images** (upload ke layer) | kartu baru + hidden field OOB | varian muncul; jika jadi default, kanvas ditambal |
 | **Drop images** ke kanvas | N kartu + hidden field OOB + event `cosign:layers` | kartu, chip, dan layer kanvas muncul, semuanya tanpa reload |
 | **Delete image** | fragmen kartu + OOB hapus hidden field + event `cosign:part-removed` | varian hilang; kanvas ikut ganti (`cosign:variant`) atau dikosongkan (`cosign:layer-empty`) |
@@ -285,14 +285,14 @@ harus diisi, dan tidak boleh ada kontrol yang cuma "hiasan".
 
 | Kebutuhan | Cara sekarang |
 |---|---|
-| tambah layer | **hanya nama** (default: paling depan, tengah, swappable) |
-| isi gambar | **drag & drop file ke kanvas** → satu file = satu layer, nama dari nama file |
+| tambah layer | **hanya name** (default: paling depan, tengah, swappable) |
+| isi gambar | **drag & drop file ke kanvas** → satu file = satu layer, name dari name file |
 | tambah gambar ke layer | tombol **Add images** di kartu layer itu |
 | posisi | drag di kanvas (menggeser gambar yang digenggam) |
 | ukuran | tarik titik emas di sudut kanan-bawah |
 | urutan depan/belakang | drag chip di strip atas kanvas |
 | kunci | tombol **Swappable / Locked** |
-| ganti nama | ikon pensil di kartu |
+| ganti name | ikon pensil di kartu |
 | simpan posisi | bar **Save position** yang muncul hanya setelah ada perubahan |
 
 Yang **tidak ada** di UI (sengaja): input `anchor_x`, `anchor_y`, `z_index`,
@@ -327,8 +327,8 @@ masing-masing punya posisi sendiri — itu yang diharapkan orang awam.
 
 ### Posisi per varian, bukan per layer
 
-Layer (`karya_slots`) hanya menyimpan *mount point*; **setiap varian
-(`karya_parts`) punya anchor + lebar sendiri**, jadi kaki biru dan kaki kuning
+Layer (`work_slots`) hanya menyimpan *mount point*; **setiap varian
+(`work_parts`) punya anchor + lebar sendiri**, jadi kaki biru dan kaki kuning
 boleh duduk di posisi berbeda. Itu sudah benar di DB, tapi di UI masih bocor di
 dua tempat:
 
@@ -371,7 +371,7 @@ padahal tersimpan (hanya pada varian lain). Sekarang:
   menandai **default**;
 - kalau default diganti (event `cosign:variant`), parameter `preview` dibuang
   karena server sudah menentukan apa yang tampil;
-- `?preview` divalidasi: part harus milik karya itu, kalau tidak → fallback ke
+- `?preview` divalidasi: part harus milik work itu, kalau tidak → fallback ke
   default.
 
 ### Simpan tanpa reload + toast
@@ -399,9 +399,9 @@ Toast juga bisa dipanggil manual: `window.cosignToast("…")`.
   ada perubahan;
 - form drop tidak terlihat (hanya target drag & drop).
 
-## 4g. Mode vector (ala blush.design) — prototipe
+## 4g. Mode vector (ala blush.design) — prototype
 
-Dua mode sekarang hidup berdampingan per karya (`karya.render_mode`):
+Dua mode sekarang hidup berdampingan per work (`work.render_mode`):
 
 | | canvas | vector |
 |---|---|---|
@@ -410,7 +410,7 @@ Dua mode sekarang hidup berdampingan per karya (`karya.render_mode`):
 | Ganti varian | ganti `src` + kotak | flip `<g display>` — nol request |
 | Recolor | tidak mungkin | mungkin (presentation attributes) |
 | Unduh | PNG | **SVG** |
-| Kolom | `karya_parts.anchor_*`, `width_ratio` | `karya_parts.svg_markup` |
+| Kolom | `work_parts.anchor_*`, `width_ratio` | `work_parts.svg_markup` |
 
 ### Standar platform (yang diajarkan ke tim multimedia)
 
@@ -418,15 +418,15 @@ Empat langkah, tanpa menulis XML:
 
 1. Satu artboard, canvas sama untuk semua layer (mis. 400×500).
 2. Satu layer = satu file, ekspor `File → Save As → SVG`.
-3. Nama file = nama layer: `head.svg`, `body.svg`, `legs.svg`.
+3. Name file = name layer: `head.svg`, `body.svg`, `legs.svg`.
 4. Varian = akhiran angka: `head-2.svg`, `head3.svg` → masuk layer `head`.
 
 Platform yang membungkus tiap file jadi `<g data-slot="head" data-part="head-2">`,
 menggabungkan semuanya jadi **satu dokumen SVG**, dan menyimpan markup bersih di
-`karya_parts.svg_markup`. Semua file harus satu viewBox; kalau beda, upload
+`work_parts.svg_markup`. Semua file harus satu viewBox; kalau beda, upload
 ditolak dengan pesan yang menyebut viewBox yang diharapkan.
 
-### Keamanan (gerbang wajib, sudah aktif)
+### Keamanan (gerbang wajib, sudah active)
 
 `src/svg.ts` menolak: `<script>`, `<foreignObject>`, `<iframe>`, `<image>`,
 `<style>`/`@import`, atribut `on*`, `javascript:`, DOCTYPE/ENTITY, dan referensi
@@ -436,7 +436,7 @@ dibuang (termasuk namespace tool seperti `inkscape:`). Ada 15 tes payload jahat
 
 ### Halaman publik
 
-`GET /karya/:id` untuk karya vector menyajikan **satu `<svg>` inline** (semua
+`GET /works/:id` untuk work vector menyajikan **satu `<svg>` inline** (semua
 layer + semua varian) sehingga:
 - satu request menggambar seluruh komposisi;
 - memilih varian = `display` flip di klien (`public/vector-customizer.js`);
@@ -447,21 +447,21 @@ layer + semua varian) sehingga:
 
 | Route | Fungsi |
 |---|---|
-| `POST /studio/karya/:id/mode` | pindah `canvas` ⇄ `vector` (vector hanya jika semua part sudah SVG) |
-| `POST /studio/karya/:id/layers/svg` | upload N file SVG, satu file = satu layer/varian |
+| `POST /studio/works/:id/mode` | pindah `canvas` ⇄ `vector` (vector hanya jika semua part sudah SVG) |
+| `POST /studio/works/:id/layers/svg` | upload N file SVG, satu file = satu layer/varian |
 
 ## 5. File yang berubah
 
 ```
 src/imagesize.ts          (baru) baca dimensi PNG/JPEG/GIF/WEBP/SVG tanpa dependency
-src/db.ts                 skema karya_slots + kolom part + backfill idempoten
-src/models/karya.model.ts slot CRUD, part per slot, default, re-box, viewBox
+src/db.ts                 skema work_slots + kolom part + backfill idempoten
+src/models/work.model.ts slot CRUD, part per slot, default, re-box, viewBox
 src/composition.ts        parseViewBox, partLayout, layersFor, slotGroups
-src/controllers/karya.controller.ts  rute slot + upload multipart
-views/studio/karya/slots.eta.html    (baru) slot builder
-views/studio/karya/show.eta.html     preview anchored + link builder
-views/homepage/karya.eta.html        layer loop + tray per slot
-public/customizer.js      generik (tanpa nama slot), export via box DOM
+src/controllers/work.controller.ts  rute slot + upload multipart
+views/studio/works/slots.eta.html    (baru) slot builder
+views/studio/works/show.eta.html     preview anchored + link builder
+views/homepage/work.eta.html        layer loop + tray per slot
+public/customizer.js      generik (tanpa name slot), export via box DOM
 public/studio-canvas.js   drag / resize / nudge + hidden inputs + klien HTMX
 public/toast.js           toast standar (bottom-center)
 public/confirm-dialog.js  dialog konfirmasi standar (<dialog>)
@@ -480,7 +480,7 @@ bun run dev:css        # terminal 2 (opsional, kalau mengubah class)
 bun run seed:anchor <username>
 ```
 
-Lalu buka `http://localhost:3000/studio/karya/<id>/slots`:
+Lalu buka `http://localhost:3000/studio/works/<id>/slots`:
 
 1. preview kanvas menampilkan background (belum ada varian lain)
 2. upload `legs-1.png` + `legs-2.png` sekaligus ke slot **Legs** dengan
@@ -500,7 +500,7 @@ Lalu buka `http://localhost:3000/studio/karya/<id>/slots`:
    ikut berubah
 9. klik tombol **Locked** di header slot `Body` → langsung jadi **Unlocked** dan
    tray `Body` muncul di halaman publik; klik lagi untuk mengunci
-10. buka `/karya/<id>`: tray hanya untuk slot swappable, **Body** menampilkan
+10. buka `/works/<id>`: tray hanya untuk slot swappable, **Body** menampilkan
    "Fixed by the creator", tombol *Download PNG* ikut memakai box yang sama
 11. ★ pada thumbnail memindahkan default → halaman publik ikut berubah
 
@@ -518,19 +518,19 @@ tidak mau upload manual.
   layer yang dihasilkan:
   `100%×100% z0`, `40%,66% 20%×30% z10`, `32.5%,44% 35%×26% z20`,
   `32.5%,14% 35%×30% z30`, `30%,1% 40%×18% z40`.
-- Migrasi: karya lama (tanpa slot) tetap tampil dengan layout lama, dan
+- Migrasi: work lama (tanpa slot) tetap tampil dengan layout lama, dan
   `migrate()` dua kali tidak menduplikasi slot.
 
 ## 8. Yang belum dikerjakan (sengaja)
 
-- **Kartu explore/profil** masih memakai `latestParts(kategori)` (1 layer per
-  kategori), bukan seluruh stack anchor. Perlu ikut diubah kalau dianggap
+- **Kartu explore/profile** masih memakai `latestParts(category)` (1 layer per
+  category), bukan seluruh stack anchor. Perlu ikut diubah kalau dianggap
   penting — datanya sudah ada (`slotGroups`).
 - Editor kanvas belum punya **undo/redo**, **snap vertikal**, atau
   **rotasi/skew** (rotasi tidak perlu untuk komposisi part).
 - Belum ada tombol "copy anchor ke semua varian slot ini" (berguna kalau satu
   varian sudah pas dan varian lain perlu disamakan).
-- Kartu explore masih 1 layer per kategori (lihat di atas).
+- Kartu explore masih 1 layer per category (lihat di atas).
 - **SVG belum diterima.** `saveImage()` masih whitelist raster, jadi tidak ada
   masalah sanitasi SVG — begitu SVG masuk, §5 di rencana lama wajib dikerjakan
   lebih dulu.

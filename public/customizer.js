@@ -8,8 +8,8 @@
   const compose = document.getElementById("compose");
   if (!compose) return;
 
-  /** Slot key of an element (new data-slot, legacy data-kategori). */
-  const slotOf = (el) => el.getAttribute("data-slot") || el.getAttribute("data-kategori");
+  /** Slot key of an element (new data-slot, legacy data-category). */
+  const slotOf = (el) => el.getAttribute("data-slot") || el.getAttribute("data-category");
 
   const layerFor = (slot) => compose.querySelector(`[data-layer="${slot}"]`);
 
@@ -30,7 +30,7 @@
       }
       layer.classList.remove("hidden");
       document
-        .querySelectorAll(`.part-thumb[data-slot="${slot}"], .part-thumb[data-kategori="${slot}"]`)
+        .querySelectorAll(`.part-thumb[data-slot="${slot}"], .part-thumb[data-category="${slot}"]`)
         .forEach((other) => {
           const active = other === btn;
           other.classList.toggle("ring-2", active);
@@ -38,7 +38,7 @@
         });
 
       const toggle = document.querySelector(
-        `.layer-toggle[data-slot="${slot}"], .layer-toggle[data-kategori="${slot}"]`
+        `.layer-toggle[data-slot="${slot}"], .layer-toggle[data-category="${slot}"]`
       );
       if (toggle) toggle.checked = true;
     });
