@@ -1,19 +1,29 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { dirname, join } from "path";
 
 /**
  * `bun run deploy:check` menolak deploy kalau `wrangler.jsonc` masih berisi
  * placeholder. Tanpa guard ini, Worker ter-deploy dengan D1 tak terhubung
  * (semua halaman 500) atau CSRF_ORIGIN salah (semua form POST 403).
  */
-function runPreflight(config: string) {
+function runPreflight(config: string, options: { artifacts?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "preflight-"));
   const file = join(dir, "wrangler.jsonc");
   writeFileSync(file, config);
+
+  // Build artefacts are not in git and CI builds the CSS *after* the tests, so
+  // the check needs its own root: a directory where they exist or do not.
+  if (options.artifacts !== false) {
+    for (const artifact of ["public/style.css", "src/views.generated.ts", "migrations/d1/0001_init.sql"]) {
+      mkdirSync(dirname(join(dir, artifact)), { recursive: true });
+      writeFileSync(join(dir, artifact), "");
+    }
+  }
+
   const result = Bun.spawnSync(["bun", "run", "scripts/preflight-deploy.ts"], {
-    env: { ...process.env, PREFLIGHT_CONFIG: file },
+    env: { ...process.env, PREFLIGHT_CONFIG: file, PREFLIGHT_ROOT: dir },
     cwd: import.meta.dir + "/..",
   });
   return { code: result.exitCode, out: String(result.stderr) + String(result.stdout) };
@@ -47,6 +57,12 @@ describe("preflight deploy", () => {
     const http = runPreflight(READY.replace("https://cosign.example.org", "http://localhost:8787"));
     expect(http.code).toBe(1);
     expect(http.out).toContain("harus https://");
+  });
+
+  test("artefak build belum ada → gagal dengan petunjuk", () => {
+    const { code, out } = runPreflight(READY, { artifacts: false });
+    expect(code).toBe(1);
+    expect(out).toContain("belum ada");
   });
 
   test("komentar // di config tidak membuat gagal", () => {

@@ -8,10 +8,12 @@
  *
  * Jalankan: `bun run deploy:check` (otomatis dipanggil `bun run worker:deploy`).
  */
-import { existsSync, readFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
 
-// Overridable so the test can point at a temporary config file.
+// Overridable so the test can point at a temporary config file / project root.
 const CONFIG = process.env.PREFLIGHT_CONFIG ?? "wrangler.jsonc";
+const ROOT = process.env.PREFLIGHT_ROOT ?? ".";
 const PLACEHOLDERS = ["GANTI_DENGAN", "REPLACE_WITH", "example.com", "change-me"];
 
 const problems: string[] = [];
@@ -69,7 +71,7 @@ if (!existsSync(CONFIG)) {
 
 // Hasil build tidak di-commit; pastikan ada sebelum upload.
 for (const artifact of ["public/style.css", "src/views.generated.ts", "migrations/d1/0001_init.sql"]) {
-  if (!existsSync(artifact)) {
+  if (!existsSync(join(ROOT, artifact))) {
     fail(`${artifact} belum ada — jalankan "bun run worker:deploy" (sudah membangun otomatis) atau langkah build manualnya.`);
   }
 }
