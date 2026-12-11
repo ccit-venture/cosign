@@ -7,6 +7,9 @@ import type { D1Database, D1PreparedStatement } from "../../src/data/d1";
  * menyediakan API sinkron milik Bun. Dipakai supaya jalur Worker
  * (D1Driver + R2 + PBKDF2) bisa diuji tanpa Wrangler.
  */
+/** D1 rejects a statement with more than 100 bound parameters (hard limit). */
+const MAX_BOUND_PARAMS = 100;
+
 class SqliteStatement implements D1PreparedStatement {
   constructor(
     private readonly db: Database,
@@ -15,6 +18,13 @@ class SqliteStatement implements D1PreparedStatement {
   ) {}
 
   bind(...values: unknown[]): D1PreparedStatement {
+    // Mirrored from production D1: `IN (?,…)` with 101 ids fails there, so the
+    // fake driver must fail too — otherwise tests pass and the Worker 500s.
+    if (values.length > MAX_BOUND_PARAMS) {
+      throw new Error(
+        `D1_ERROR: too many SQL variables (${values.length} > ${MAX_BOUND_PARAMS})`
+      );
+    }
     return new SqliteStatement(this.db, this.sql, values);
   }
 

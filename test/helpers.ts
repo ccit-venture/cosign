@@ -6,6 +6,7 @@ import { BunSqliteDriver } from "../src/data/bun-sqlite";
 import { D1Driver } from "../src/data/d1";
 import { migrate } from "../src/data/migrate";
 import { createApp } from "../src/app";
+import { serveUpload } from "../src/media-route";
 import { DiskStorage } from "../src/platform/storage-disk";
 import { BunPasswords } from "../src/platform/passwords-bun";
 import { WebCryptoPasswords } from "../src/platform/passwords-webcrypto";
@@ -92,14 +93,8 @@ export async function createWorkerTestApp(options: { migrateSchema?: boolean } =
   const app = createApp(db, {
     csrfOrigin: CSRF_ORIGIN,
     assets: (hono) => {
-      hono.get("/uploads/*", async (c) => {
-        const key = new URL(c.req.url).pathname.replace(/^\//, "");
-        const file = await bucket.get(key);
-        if (!file) return c.notFound();
-        return c.body((await file.arrayBuffer()) as ArrayBuffer, 200, {
-          "content-type": file.httpMetadata?.contentType ?? "application/octet-stream",
-        });
-      });
+      // Same handler as src/worker.ts, so header/caching behaviour is covered.
+      hono.get("/uploads/*", serveUpload);
     },
   });
 

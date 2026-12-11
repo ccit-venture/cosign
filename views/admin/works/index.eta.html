@@ -15,7 +15,7 @@
     <p class="text-sm text-slate-500 mt-1">Review and hide content that breaks the rules.</p>
   </div>
   <form method="get" action="/admin/works" class="flex items-center gap-2">
-    <% if (it.aktif) { %><input type="hidden" name="status" value="<%= it.aktif %>" /><% } %>
+    <% if (it.active) { %><input type="hidden" name="status" value="<%= it.active %>" /><% } %>
     <div class="relative">
       <i class="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
       <input name="q" value="<%= it.q %>" placeholder="Search title or user…"
@@ -28,17 +28,17 @@
 <nav class="flex flex-wrap gap-2 mb-5">
   <% [["", "All"], ["published", "Published"], ["taken_down", "Hidden"]].forEach(function (pair) { %>
     <a href="<%= statusUrl(pair[0]) %>"
-      class="px-4 py-1.5 rounded-full text-sm font-semibold border transition <%= it.aktif === pair[0] ? 'bg-studio-navy text-white border-studio-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-red-300' %>">
+      class="px-4 py-1.5 rounded-full text-sm font-semibold border transition <%= it.active === pair[0] ? 'bg-studio-navy text-white border-studio-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-red-300' %>">
       <%= pair[1] %>
     </a>
   <% }) %>
 </nav>
 
-<% if (it.karya.length === 0) { %>
+<% if (it.work.length === 0) { %>
   <div class="bg-white border border-dashed border-slate-300 rounded-2xl py-14 text-center">
     <i class="bx bx-collection text-3xl text-slate-300"></i>
     <p class="font-bold text-studio-navy mt-2">No works match this filter.</p>
-    <% if (it.q || it.aktif) { %>
+    <% if (it.q || it.active) { %>
       <a href="/admin/works" class="inline-flex items-center gap-1.5 mt-3 border border-slate-300 px-4 py-2 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-50">
         <i class="bx bx-reset"></i> Clear filters
       </a>
@@ -57,11 +57,11 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
-        <% it.karya.forEach(function (k) { %>
+        <% it.work.forEach(function (k) { %>
           <tr class="hover:bg-slate-50/70">
             <td class="px-4 py-3">
-              <a href="/admin/works/<%= k.id %>" class="font-semibold text-studio-navy hover:underline"><%= k.judul %></a>
-              <p class="text-xs text-slate-400"><%= k.tipe %> · <%= k.like_count %> likes</p>
+              <a href="/admin/works/<%= k.id %>" class="font-semibold text-studio-navy hover:underline"><%= k.title %></a>
+              <p class="text-xs text-slate-400"><%= k.type %> · <%= k.like_count %> likes</p>
             </td>
             <td class="px-4 py-3 hidden sm:table-cell">
               <a href="/admin/users/<%= k.user_id %>" class="text-slate-600 hover:text-studio-navy hover:underline">@<%= k.username %></a>
@@ -69,7 +69,7 @@
                 <span class="ml-1 text-[10px] font-bold uppercase bg-red-100 text-red-700 px-1.5 py-0.5 rounded">suspended</span>
               <% } %>
             </td>
-            <td class="px-4 py-3 hidden md:table-cell text-slate-500 capitalize"><%= k.kategori %></td>
+            <td class="px-4 py-3 hidden md:table-cell text-slate-500 capitalize"><%= k.category %></td>
             <td class="px-4 py-3">
               <% if (k.status === "taken_down") { %>
                 <span class="text-[11px] font-bold uppercase bg-red-100 text-red-700 px-2 py-0.5 rounded-full">hidden</span>
@@ -86,6 +86,6 @@
         <% }) %>
       </tbody>
     </table>
-    <%~ include("/partials/admin-pagination", { base: "/admin/works", meta: it.meta, filters: { status: it.aktif, q: it.q } }) %>
+    <%~ include("/partials/pagination", { base: "/admin/works", meta: it.meta, filters: { status: it.active, q: it.q } }) %>
   </div>
 <% } %>

@@ -2,7 +2,7 @@ import type { SqlDriver } from "../data/types";
 
 export type Comment = {
   id: string;
-  karya_id: string;
+  work_id: string;
   user_id: string;
   body: string;
   created_at: string;
@@ -13,34 +13,34 @@ export type CommentWithAuthor = Comment & {
   avatar_path: string | null;
 };
 
-/** Model: comments table — discussion on a karya. */
+/** Model: comments table — discussion on a work. */
 export class CommentModel {
   constructor(private db: SqlDriver) {}
 
-  /** List comments of one karya (oldest first) with author info. */
+  /** List comments of one work (oldest first) with author info. */
   /** Total comments (admin dashboard). */
   async countAll(): Promise<number> {
     const row = await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM comments");
     return row?.n ?? 0;
   }
 
-  async byKarya(karyaId: string): Promise<CommentWithAuthor[]> {
+  async byWork(workId: string): Promise<CommentWithAuthor[]> {
     return await this.db.all<CommentWithAuthor>(
       `SELECT c.*, u.username, u.avatar_path
          FROM comments c
          JOIN users u ON u.id = c.user_id
-         WHERE c.karya_id = ?
+         WHERE c.work_id = ?
          ORDER BY c.created_at ASC, c.id ASC`,
-      [karyaId]
+      [workId]
     );
   }
 
   /** Add a comment, return id. */
-  async create(karyaId: string, userId: string, body: string): Promise<string> {
+  async create(workId: string, userId: string, body: string): Promise<string> {
     const id = crypto.randomUUID();
-    await this.db.run("INSERT INTO comments (id, karya_id, user_id, body) VALUES (?, ?, ?, ?)", [
+    await this.db.run("INSERT INTO comments (id, work_id, user_id, body) VALUES (?, ?, ?, ?)", [
       id,
-      karyaId,
+      workId,
       userId,
       body,
     ]);
@@ -57,8 +57,8 @@ export class CommentModel {
     await this.db.run("DELETE FROM comments WHERE id = ?", [id]);
   }
 
-  /** Delete every comment on a karya (when the karya is deleted). */
-  async deleteByKarya(karyaId: string): Promise<void> {
-    await this.db.run("DELETE FROM comments WHERE karya_id = ?", [karyaId]);
+  /** Delete every comment on a work (when the work is deleted). */
+  async deleteByWork(workId: string): Promise<void> {
+    await this.db.run("DELETE FROM comments WHERE work_id = ?", [workId]);
   }
 }

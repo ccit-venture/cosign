@@ -10,6 +10,12 @@ import { SCHEMA_SQL } from "./schema";
  * berulang kali.
  */
 export async function migrate(db: SqlDriver): Promise<void> {
+  // Old databases live under the pre-rename schema (Indonesian table and
+  // column names). Rename first: `SCHEMA_SQL` is all `IF NOT EXISTS`, so
+  // without this step it would create empty English tables beside the old
+  // ones and the data would look lost.
+  await renameLegacySchema(db);
+
   await db.exec(SCHEMA_SQL);
 
   const tables = async (name: string) =>
@@ -23,14 +29,14 @@ export async function migrate(db: SqlDriver): Promise<void> {
   };
 
   // Kolom yang ditambahkan setelah rilis pertama (no-op di DB baru).
-  await addMissing("karya", [
-    ["tipe", "ALTER TABLE karya ADD COLUMN tipe TEXT NOT NULL DEFAULT '2d'"],
-    ["status", "ALTER TABLE karya ADD COLUMN status TEXT NOT NULL DEFAULT 'published'"],
-    ["takedown_reason", "ALTER TABLE karya ADD COLUMN takedown_reason TEXT"],
-    ["takedown_by", "ALTER TABLE karya ADD COLUMN takedown_by TEXT"],
-    ["takedown_at", "ALTER TABLE karya ADD COLUMN takedown_at TEXT"],
-    ["view_box", "ALTER TABLE karya ADD COLUMN view_box TEXT NOT NULL DEFAULT '0 0 900 1200'"],
-    ["render_mode", "ALTER TABLE karya ADD COLUMN render_mode TEXT NOT NULL DEFAULT 'canvas'"],
+  await addMissing("works", [
+    ["type", "ALTER TABLE works ADD COLUMN type TEXT NOT NULL DEFAULT '2d'"],
+    ["status", "ALTER TABLE works ADD COLUMN status TEXT NOT NULL DEFAULT 'published'"],
+    ["takedown_reason", "ALTER TABLE works ADD COLUMN takedown_reason TEXT"],
+    ["takedown_by", "ALTER TABLE works ADD COLUMN takedown_by TEXT"],
+    ["takedown_at", "ALTER TABLE works ADD COLUMN takedown_at TEXT"],
+    ["view_box", "ALTER TABLE works ADD COLUMN view_box TEXT NOT NULL DEFAULT '0 0 900 1200'"],
+    ["render_mode", "ALTER TABLE works ADD COLUMN render_mode TEXT NOT NULL DEFAULT 'canvas'"],
   ]);
 
   await addMissing("users", [
@@ -40,41 +46,41 @@ export async function migrate(db: SqlDriver): Promise<void> {
     ["suspended_reason", "ALTER TABLE users ADD COLUMN suspended_reason TEXT"],
   ]);
 
-  await addMissing("karya_slots", [
-    ["size_ratio", "ALTER TABLE karya_slots ADD COLUMN size_ratio REAL"],
+  await addMissing("work_slots", [
+    ["size_ratio", "ALTER TABLE work_slots ADD COLUMN size_ratio REAL"],
   ]);
 
-  await addMissing("karya_parts", [
-    ["slot_id", "ALTER TABLE karya_parts ADD COLUMN slot_id TEXT"],
-    ["anchor_x", "ALTER TABLE karya_parts ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0.5"],
-    ["anchor_y", "ALTER TABLE karya_parts ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0.5"],
-    ["width_ratio", "ALTER TABLE karya_parts ADD COLUMN width_ratio REAL"],
-    ["natural_w", "ALTER TABLE karya_parts ADD COLUMN natural_w INTEGER"],
-    ["natural_h", "ALTER TABLE karya_parts ADD COLUMN natural_h INTEGER"],
-    ["is_default", "ALTER TABLE karya_parts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0"],
-    ["size_override", "ALTER TABLE karya_parts ADD COLUMN size_override INTEGER NOT NULL DEFAULT 0"],
-    ["svg_markup", "ALTER TABLE karya_parts ADD COLUMN svg_markup TEXT"],
+  await addMissing("work_parts", [
+    ["slot_id", "ALTER TABLE work_parts ADD COLUMN slot_id TEXT"],
+    ["anchor_x", "ALTER TABLE work_parts ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0.5"],
+    ["anchor_y", "ALTER TABLE work_parts ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0.5"],
+    ["width_ratio", "ALTER TABLE work_parts ADD COLUMN width_ratio REAL"],
+    ["natural_w", "ALTER TABLE work_parts ADD COLUMN natural_w INTEGER"],
+    ["natural_h", "ALTER TABLE work_parts ADD COLUMN natural_h INTEGER"],
+    ["is_default", "ALTER TABLE work_parts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0"],
+    ["size_override", "ALTER TABLE work_parts ADD COLUMN size_override INTEGER NOT NULL DEFAULT 0"],
+    ["svg_markup", "ALTER TABLE work_parts ADD COLUMN svg_markup TEXT"],
   ]);
 
-  // Skema karya lama menyimpan media di kolom karya.media_path — pindahkan ke
-  // karya_parts SEBELUM drop kolom, kalau tidak gambarnya hilang.
-  const karyaCols = await tables("karya");
-  if (karyaCols.includes("media_path")) {
-    const hasMediaType = karyaCols.includes("media_type");
+  // Skema work lama menyimpan media di kolom work.media_path — pindahkan ke
+  // work_parts SEBELUM drop kolom, kalau tidak gambarnya hilang.
+  const workCols = await tables("works");
+  if (workCols.includes("media_path")) {
+    const hasMediaType = workCols.includes("media_type");
     await db.run(
-      `INSERT INTO karya_parts (id, karya_id, kategori, media_path, media_type, created_at)
+      `INSERT INTO work_parts (id, work_id, category, media_path, media_type, created_at)
        SELECT lower(hex(randomblob(16))), id, 'background', media_path, ${
          hasMediaType ? "media_type" : "NULL"
        }, created_at
-       FROM karya
+       FROM works
        WHERE media_path IS NOT NULL AND media_path != ''`
     );
-    await db.exec("ALTER TABLE karya DROP COLUMN media_path");
-    if (hasMediaType) await db.exec("ALTER TABLE karya DROP COLUMN media_type");
+    await db.exec("ALTER TABLE works DROP COLUMN media_path");
+    if (hasMediaType) await db.exec("ALTER TABLE works DROP COLUMN media_type");
   }
 
   // Slug Indonesia lama → Inggris (idempoten: setelah rename tidak ada yang cocok).
-  const KATEGORI_RENAMES: Record<string, string> = {
+  const CATEGORY_RENAMES: Record<string, string> = {
     desain: "design",
     ilustrasi: "illustration",
     fotografi: "photography",
@@ -84,15 +90,78 @@ export async function migrate(db: SqlDriver): Promise<void> {
   const PART_RENAMES: Record<string, string> = { kepala: "head", badan: "body" };
 
   await db.withTransaction(async () => {
-    for (const [from, to] of Object.entries(KATEGORI_RENAMES)) {
-      await db.run("UPDATE karya SET kategori = ? WHERE kategori = ?", [to, from]);
+    for (const [from, to] of Object.entries(CATEGORY_RENAMES)) {
+      await db.run("UPDATE works SET category = ? WHERE category = ?", [to, from]);
     }
     for (const [from, to] of Object.entries(PART_RENAMES)) {
-      await db.run("UPDATE karya_parts SET kategori = ? WHERE kategori = ?", [to, from]);
+      await db.run("UPDATE work_parts SET category = ? WHERE category = ?", [to, from]);
     }
   });
 
   await backfillSlots(db);
+}
+
+/**
+ * Tables and columns that were renamed from Indonesian to English.
+ *
+ * This list is a one-way door: keep it around even when no database in the
+ * wild is old enough to need it, because `data/app.db` backups from before the
+ * rename are still valid input for `bun run db:backup`/restore.
+ */
+const TABLE_RENAMES: [from: string, to: string][] = [
+  ["karya", "works"],
+  ["karya_parts", "work_parts"],
+  ["karya_slots", "work_slots"],
+  ["karya_assets", "work_assets"],
+];
+
+const COLUMN_RENAMES: { table: string; from: string; to: string }[] = [
+  { table: "works", from: "judul", to: "title" },
+  { table: "works", from: "deskripsi", to: "description" },
+  { table: "works", from: "kategori", to: "category" },
+  { table: "works", from: "tipe", to: "type" },
+  { table: "work_parts", from: "karya_id", to: "work_id" },
+  { table: "work_parts", from: "kategori", to: "category" },
+  { table: "work_slots", from: "karya_id", to: "work_id" },
+  { table: "work_assets", from: "karya_id", to: "work_id" },
+  { table: "work_assets", from: "nama", to: "name" },
+  { table: "likes", from: "karya_id", to: "work_id" },
+  { table: "comments", from: "karya_id", to: "work_id" },
+];
+
+/** Index names carry the old table name; `SCHEMA_SQL` creates the new ones. */
+const LEGACY_INDEXES = ["idx_karya_slots_key", "idx_karya_slots_z", "idx_comments_karya"];
+
+async function tableExists(db: SqlDriver, name: string): Promise<boolean> {
+  const row = await db.get<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [name]
+  );
+  return row !== null;
+}
+
+/** Rename the pre-English schema in place. Every step is guarded, so it is a
+ * no-op on new databases and safe to run on every boot. */
+async function renameLegacySchema(db: SqlDriver): Promise<void> {
+  for (const [from, to] of TABLE_RENAMES) {
+    if ((await tableExists(db, from)) && !(await tableExists(db, to))) {
+      await db.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+    }
+  }
+
+  for (const { table, from, to } of COLUMN_RENAMES) {
+    if (!(await tableExists(db, table))) continue;
+    const existing = (
+      await db.all<{ name: string }>(`PRAGMA table_info(${table})`)
+    ).map((column) => column.name);
+    if (existing.includes(from) && !existing.includes(to)) {
+      await db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
+    }
+  }
+
+  for (const index of LEGACY_INDEXES) {
+    await db.exec(`DROP INDEX IF EXISTS ${index}`);
+  }
 }
 
 /**
@@ -117,9 +186,9 @@ const FALLBACK_PRESET = {
 
 /** Beri slot + anchor ke part lama yang belum punya (hanya baris `slot_id IS NULL`). */
 async function backfillSlots(db: SqlDriver): Promise<void> {
-  const rows = await db.all<{ id: string; karya_id: string; kategori: string }>(
-    `SELECT id, karya_id, kategori FROM karya_parts
-     WHERE slot_id IS NULL ORDER BY karya_id, kategori, created_at DESC, rowid DESC`
+  const rows = await db.all<{ id: string; work_id: string; category: string }>(
+    `SELECT id, work_id, category FROM work_parts
+     WHERE slot_id IS NULL ORDER BY work_id, category, created_at DESC, rowid DESC`
   );
   if (rows.length === 0) return;
 
@@ -128,23 +197,23 @@ async function backfillSlots(db: SqlDriver): Promise<void> {
     const seenDefault = new Set<string>();
 
     for (const row of rows) {
-      const preset = LEGACY_PRESET[row.kategori] ?? FALLBACK_PRESET;
-      const groupKey = `${row.karya_id}|${row.kategori}`;
+      const preset = LEGACY_PRESET[row.category] ?? FALLBACK_PRESET;
+      const groupKey = `${row.work_id}|${row.category}`;
 
       let slotId = seenSlot.get(groupKey) ?? null;
       if (!slotId) {
         const found = await db.get<{ id: string }>(
-          "SELECT id FROM karya_slots WHERE karya_id = ? AND slot_key = ?",
-          [row.karya_id, row.kategori]
+          "SELECT id FROM work_slots WHERE work_id = ? AND slot_key = ?",
+          [row.work_id, row.category]
         );
         slotId = found?.id ?? null;
       }
       if (!slotId) {
         slotId = crypto.randomUUID();
         await db.run(
-          `INSERT INTO karya_slots (id, karya_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
+          `INSERT INTO work_slots (id, work_id, slot_key, label, z_index, swappable, anchor_x, anchor_y)
            VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
-          [slotId, row.karya_id, row.kategori, preset.label, preset.z, preset.slotAnchor[0], preset.slotAnchor[1]]
+          [slotId, row.work_id, row.category, preset.label, preset.z, preset.slotAnchor[0], preset.slotAnchor[1]]
         );
       }
       seenSlot.set(groupKey, slotId);
@@ -153,7 +222,7 @@ async function backfillSlots(db: SqlDriver): Promise<void> {
       const isDefault = seenDefault.has(groupKey) ? 0 : 1;
       seenDefault.add(groupKey);
       await db.run(
-        "UPDATE karya_parts SET slot_id = ?, anchor_x = ?, anchor_y = ?, width_ratio = ?, is_default = ? WHERE id = ?",
+        "UPDATE work_parts SET slot_id = ?, anchor_x = ?, anchor_y = ?, width_ratio = ?, is_default = ? WHERE id = ?",
         [slotId, preset.partAnchor[0], preset.partAnchor[1], preset.widthRatio, isDefault, row.id]
       );
     }

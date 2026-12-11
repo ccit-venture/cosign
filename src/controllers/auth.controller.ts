@@ -71,7 +71,7 @@ export function authController(db: Db) {
     const fullName = String(body.full_name ?? "").trim();
 
     const errors: string[] = [];
-    // URL-safe only: profiles live at /profil/:username
+    // URL-safe only: profiles live at /profile/:username
     if (!/^[a-z0-9_-]{3,20}$/.test(username)) {
       errors.push(
         "Username must be 3–20 characters: lowercase letters, numbers, underscore or hyphen."

@@ -22,6 +22,8 @@ export class MemoryR2 implements R2BucketLike {
     const stored = this.objects.get(key);
     if (!stored) return null;
     return {
+      // Streaming path: serveUpload() prefers this over arrayBuffer().
+      body: new Blob([stored.data]).stream(),
       arrayBuffer: async () =>
         stored.data.buffer.slice(
           stored.data.byteOffset,

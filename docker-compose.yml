@@ -28,7 +28,7 @@ services:
       - cosign-data:/app/data        # SQLite (WAL) — wajib persisten
       - cosign-uploads:/app/uploads  # file upload — path ini hardcoded di app
     ports:
-      # Pakai 127.0.0.1 bila ada reverse proxy di host (lihat profile "tls").
+      # Pakai 127.0.0.1 bila ada reverse proxy di host (lihat profilee "tls").
       - "${APP_PORT:-3000}:3000"
     healthcheck:
       test:
@@ -47,16 +47,16 @@ services:
         max-file: "3"
 
   # Reverse proxy + TLS otomatis. Opsional:
-  #   docker compose --profile tls up -d
+  #   docker compose --profilee tls up -d
   caddy:
     image: caddy:2-alpine
-    profiles: ["tls"]
+    profilees: ["tls"]
     restart: unless-stopped
     depends_on:
       app:
         condition: service_healthy
     environment:
-      # Default hanya untuk aman: profile "tls" butuh domain publik di sini.
+      # Default hanya untuk aman: profilee "tls" butuh domain publik di sini.
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
     ports:
       - "80:80"

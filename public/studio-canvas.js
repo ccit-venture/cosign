@@ -4,9 +4,9 @@
 // different placement:
 //
 //   This variant  → moves/resizes the part anchor + width of ONE variant
-//                   (karya_parts.anchor_*, width_ratio + size_override)
+//                   (work_parts.anchor_*, width_ratio + size_override)
 //   All variants  → moves/resizes the slot mount point + slot width
-//                   (karya_slots.anchor_*, size_ratio)
+//                   (work_slots.anchor_*, size_ratio)
 //
 // Nothing is sent until Save: drags only write fractions into the hidden
 // inputs of #layout-form, which is a normal form POST (no JSON API).

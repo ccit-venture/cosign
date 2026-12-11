@@ -1,25 +1,25 @@
 <% layout("/layouts/homepage") %>
-<% it.title = it.karya.judul + " — CoSign" %>
+<% it.title = it.work.title + " — CoSign" %>
 
 <div class="max-w-4xl mx-auto">
   <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
     <div>
-      <h1 class="text-2xl font-bold"><%= it.karya.judul %></h1>
+      <h1 class="text-2xl font-bold"><%= it.work.title %></h1>
       <p class="text-sm text-slate-500">
-        by <a href="/profil/<%= it.karya.username %>" class="text-indigo-600 hover:underline"><%= it.karya.username %></a>
-        · <span class="bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-xs"><%= it.karya.kategori %></span>
+        by <a href="/profile/<%= it.work.username %>" class="text-indigo-600 hover:underline"><%= it.work.username %></a>
+        · <span class="bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-xs"><%= it.work.category %></span>
         · <span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full text-xs font-semibold">vector</span>
-        · <span id="like-count"><%= it.karya.like_count %></span> <%= it.karya.like_count === 1 ? "like" : "likes" %>
+        · <span id="like-count"><%= it.work.like_count %></span> <%= it.work.like_count === 1 ? "like" : "likes" %>
       </p>
-      <% if (it.karya.deskripsi) { %>
-        <p class="mt-2 text-slate-600 text-sm max-w-xl"><%= it.karya.deskripsi %></p>
+      <% if (it.work.description) { %>
+        <p class="mt-2 text-slate-600 text-sm max-w-xl"><%= it.work.description %></p>
       <% } %>
     </div>
     <% if (it.user) { %>
-      <form method="post" action="/karya/<%= it.karya.id %>/like">
-        <button type="submit" aria-pressed="<%= it.karya.liked ? 'true' : 'false' %>"
-          class="<%= it.karya.liked ? 'bg-pink-600 text-white hover:bg-pink-700' : 'border border-pink-600 text-pink-600 hover:bg-pink-50' %> px-4 py-2 rounded-lg text-sm font-semibold">
-          <%= it.karya.liked ? "♥ Liked" : "♥ Like" %>
+      <form method="post" action="/works/<%= it.work.id %>/like">
+        <button type="submit" aria-pressed="<%= it.work.liked ? 'true' : 'false' %>"
+          class="<%= it.work.liked ? 'bg-pink-600 text-white hover:bg-pink-700' : 'border border-pink-600 text-pink-600 hover:bg-pink-50' %> px-4 py-2 rounded-lg text-sm font-semibold">
+          <%= it.work.liked ? "♥ Liked" : "♥ Like" %>
         </button>
       </form>
     <% } else { %>
@@ -75,7 +75,7 @@
   <section class="mt-10 border-t border-slate-200 pt-6">
     <h2 class="font-semibold mb-4">Comments (<%= it.comments.length %>)</h2>
     <% if (it.user) { %>
-      <form method="post" action="/karya/<%= it.karya.id %>/comments" class="mb-6">
+      <form method="post" action="/works/<%= it.work.id %>/comments" class="mb-6">
         <textarea name="body" rows="3" required maxlength="1000" placeholder="Write a comment…"
           class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
         <button type="submit" class="mt-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700">Post comment</button>
@@ -93,13 +93,13 @@
           <li class="flex gap-3">
             <div class="min-w-0 flex-1">
               <p class="text-sm">
-                <a href="/profil/<%= cm.username %>" class="font-semibold text-indigo-600 hover:underline"><%= cm.username %></a>
+                <a href="/profile/<%= cm.username %>" class="font-semibold text-indigo-600 hover:underline"><%= cm.username %></a>
                 <span class="text-xs text-slate-400 ml-2"><%= cm.created_at %></span>
               </p>
               <p class="text-sm text-slate-700 whitespace-pre-line break-words"><%= cm.body %></p>
             </div>
-            <% if (it.user && (it.user.id === cm.user_id || it.user.id === it.karya.user_id)) { %>
-              <form method="post" action="/karya/<%= it.karya.id %>/comments/<%= cm.id %>/delete" class="shrink-0"
+            <% if (it.user && (it.user.id === cm.user_id || it.user.id === it.work.user_id)) { %>
+              <form method="post" action="/works/<%= it.work.id %>/comments/<%= cm.id %>/delete" class="shrink-0"
                 data-confirm="Delete this comment?">
                 <button type="submit" class="text-xs text-red-600 hover:underline">Delete</button>
               </form>

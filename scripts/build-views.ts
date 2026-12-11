@@ -11,7 +11,7 @@ import { Eta } from "eta";
  * kompilasi ke `src/views.generated.ts`, sehingga Worker cukup memanggil
  * `eta.loadTemplate(name, fn)` tanpa mengompilasi apa pun.
  *
- * Nama template = path relatif dari `views/` tanpa `.eta.html` dengan awalan
+ * Name template = path relatif dari `views/` tanpa `.eta.html` dengan awalan
  * `/` — persis seperti yang dipakai `layout()`/`include()`, mis.
  * `/layouts/homepage`, `/partials/errors`, `homepage/index`.
  */
@@ -63,9 +63,9 @@ ${entries}
 
 /**
  * Eta memanggil layout()/include() dengan path berawalan garis miring
- * (contoh: /layouts/homepage) sementara controller merender nama tanpa awalan
+ * (contoh: /layouts/homepage) sementara controller merender name tanpa awalan
  * (contoh: homepage/index). Di filesystem perbedaan itu tidak masalah karena
- * resolvePath menormalkannya; di peta template nama harus persis, jadi
+ * resolvePath menormalkannya; di peta template name harus persis, jadi
  * keduanya didaftarkan.
  */
 export const VIEW_TEMPLATES: Record<string, CompiledTemplate> = {

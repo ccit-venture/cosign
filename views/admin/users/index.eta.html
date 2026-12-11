@@ -14,7 +14,7 @@
     <p class="text-sm text-slate-500 mt-1">Suspend accounts that break the rules. Suspension hides their works.</p>
   </div>
   <form method="get" action="/admin/users" class="flex items-center gap-2">
-    <% if (it.aktif) { %><input type="hidden" name="status" value="<%= it.aktif %>" /><% } %>
+    <% if (it.active) { %><input type="hidden" name="status" value="<%= it.active %>" /><% } %>
     <div class="relative">
       <i class="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
       <input name="q" value="<%= it.q %>" placeholder="Search username or name…"
@@ -27,7 +27,7 @@
 <nav class="flex flex-wrap gap-2 mb-5">
   <% [["", "All"], ["active", "Active"], ["suspended", "Suspended"]].forEach(function (pair) { %>
     <a href="<%= statusUrl(pair[0]) %>"
-      class="px-4 py-1.5 rounded-full text-sm font-semibold border transition <%= it.aktif === pair[0] ? 'bg-studio-navy text-white border-studio-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-red-300' %>">
+      class="px-4 py-1.5 rounded-full text-sm font-semibold border transition <%= it.active === pair[0] ? 'bg-studio-navy text-white border-studio-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-red-300' %>">
       <%= pair[1] %>
     </a>
   <% }) %>
@@ -37,7 +37,7 @@
   <div class="bg-white border border-dashed border-slate-300 rounded-2xl py-14 text-center">
     <i class="bx bx-group text-3xl text-slate-300"></i>
     <p class="font-bold text-studio-navy mt-2">No users match this filter.</p>
-    <% if (it.q || it.aktif) { %>
+    <% if (it.q || it.active) { %>
       <a href="/admin/users" class="inline-flex items-center gap-1.5 mt-3 border border-slate-300 px-4 py-2 rounded-xl text-sm font-semibold text-studio-navy hover:bg-slate-50">
         <i class="bx bx-reset"></i> Clear filters
       </a>
@@ -71,7 +71,7 @@
                 </div>
               </div>
             </td>
-            <td class="px-4 py-3 hidden sm:table-cell text-slate-500"><%= u.karya_count %></td>
+            <td class="px-4 py-3 hidden sm:table-cell text-slate-500"><%= u.work_count %></td>
             <td class="px-4 py-3">
               <% if (u.role === "superadmin") { %>
                 <span class="text-[11px] font-bold uppercase bg-amber-400 text-studio-navy px-2 py-0.5 rounded-full">super</span>
@@ -97,6 +97,6 @@
         <% }) %>
       </tbody>
     </table>
-    <%~ include("/partials/admin-pagination", { base: "/admin/users", meta: it.meta, filters: { status: it.aktif, q: it.q } }) %>
+    <%~ include("/partials/pagination", { base: "/admin/users", meta: it.meta, filters: { status: it.active, q: it.q } }) %>
   </div>
 <% } %>

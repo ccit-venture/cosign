@@ -19,10 +19,10 @@
     "seed:vector": "bun run scripts/seed-vector-demo.ts",
     "views:build": "bun run scripts/build-views.ts",
     "d1:migration:build": "bun run scripts/build-d1-migration.ts",
-    "worker:dev": "bun run views:build && bunx wrangler dev",
-    "worker:deploy": "bun run build:css && bun run views:build && bunx wrangler deploy",
-    "d1:migrate:local": "bunx wrangler d1 migrations apply cosign --local",
-    "d1:migrate:remote": "bunx wrangler d1 migrations apply cosign --remote"
+    "worker:dev": "bun run build:css && bun run views:build && wrangler dev",
+    "worker:deploy": "bun run build:css && bun run views:build && wrangler deploy",
+    "d1:migrate:local": "wrangler d1 migrations apply cosign --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply cosign --remote"
   },
   "dependencies": {
     "eta": "^4.6.0",
@@ -34,6 +34,7 @@
     "@types/bun": "latest",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4"
   }
 }

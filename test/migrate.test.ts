@@ -15,39 +15,170 @@ async function columns(driver: BunSqliteDriver, table: string): Promise<string[]
   return rows.map((c) => c.name);
 }
 
-describe("migrate: legacy karya media columns", () => {
-  test("copies media into karya_parts before dropping columns", async () => {
+describe("migrate: Indonesian schema → English", () => {
+  const INDONESIAN_SCHEMA = `
+    CREATE TABLE karya (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      judul TEXT NOT NULL,
+      deskripsi TEXT,
+      kategori TEXT,
+      tipe TEXT NOT NULL DEFAULT '2d',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE karya_parts (
+      id TEXT PRIMARY KEY,
+      karya_id TEXT NOT NULL,
+      kategori TEXT NOT NULL,
+      media_path TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE karya_slots (
+      id TEXT PRIMARY KEY,
+      karya_id TEXT NOT NULL,
+      slot_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      z_index INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX idx_karya_slots_key ON karya_slots(karya_id, slot_key);
+    CREATE TABLE karya_assets (
+      id TEXT PRIMARY KEY,
+      karya_id TEXT NOT NULL,
+      nama TEXT,
+      media_path TEXT NOT NULL
+    );
+    CREATE TABLE likes (karya_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (karya_id, user_id));
+    CREATE TABLE comments (
+      id TEXT PRIMARY KEY,
+      karya_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    INSERT INTO karya (id, user_id, judul, deskripsi, kategori, tipe)
+    VALUES ('k1', 'u1', 'Judul Lama', 'Deskripsi lama', 'design', '2d');
+    INSERT INTO karya_parts (id, karya_id, kategori, media_path)
+    VALUES ('p1', 'k1', 'head', 'uploads/head.png');
+    INSERT INTO karya_slots (id, karya_id, slot_key, label) VALUES ('s1', 'k1', 'head', 'Head');
+    INSERT INTO karya_assets (id, karya_id, nama, media_path) VALUES ('a1', 'k1', 'Model', 'uploads/m.glb');
+    INSERT INTO likes (karya_id, user_id) VALUES ('k1', 'u1');
+    INSERT INTO comments (id, karya_id, user_id, body) VALUES ('c1', 'k1', 'u1', 'Nice');
+  `;
+
+  test("renames every table and column, keeping the rows", async () => {
+    const driver = await freshDriver(INDONESIAN_SCHEMA);
+    await migrate(driver);
+
+    const tableNames = (
+      await driver.all<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+      )
+    ).map((row) => row.name);
+    expect(tableNames).toContain("works");
+    expect(tableNames).toContain("work_parts");
+    expect(tableNames).toContain("work_slots");
+    expect(tableNames).toContain("work_assets");
+    expect(tableNames).not.toContain("karya");
+    expect(tableNames).not.toContain("karya_parts");
+
+    const work = await driver.get<Record<string, unknown>>("SELECT * FROM works WHERE id = 'k1'");
+    expect(work!.title).toBe("Judul Lama");
+    expect(work!.description).toBe("Deskripsi lama");
+    expect(work!.category).toBe("design");
+    expect(work!.type).toBe("2d");
+
+    const part = await driver.get<Record<string, unknown>>(
+      "SELECT * FROM work_parts WHERE id = 'p1'"
+    );
+    expect(part!.work_id).toBe("k1");
+    expect(part!.category).toBe("head");
+
+    const asset = await driver.get<Record<string, unknown>>(
+      "SELECT * FROM work_assets WHERE id = 'a1'"
+    );
+    expect(asset!.work_id).toBe("k1");
+    expect(asset!.name).toBe("Model");
+
+    const slot = await driver.get<Record<string, unknown>>("SELECT * FROM work_slots WHERE id = 's1'");
+    expect(slot!.work_id).toBe("k1");
+
+    expect(
+      (await driver.all("SELECT work_id FROM likes WHERE user_id = 'u1'")).length
+    ).toBe(1);
+    expect(
+      (await driver.all("SELECT work_id FROM comments WHERE id = 'c1'")).length
+    ).toBe(1);
+  });
+
+  test("is idempotent — running migrate again changes nothing", async () => {
+    const driver = await freshDriver(INDONESIAN_SCHEMA);
+    await migrate(driver);
+    await migrate(driver);
+
+    const work = await driver.get<Record<string, unknown>>("SELECT * FROM works WHERE id = 'k1'");
+    expect(work!.title).toBe("Judul Lama");
+    expect((await driver.all("SELECT id FROM work_parts")).length).toBe(1);
+  });
+
+  test("drops the old index names so SCHEMA_SQL can own them", async () => {
+    const driver = await freshDriver(INDONESIAN_SCHEMA);
+    await migrate(driver);
+
+    const indexes = (
+      await driver.all<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name"
+      )
+    ).map((row) => row.name);
+    expect(indexes).not.toContain("idx_karya_slots_key");
+    expect(indexes).toContain("idx_work_slots_key");
+  });
+
+  test("a new database never sees the rename path", async () => {
+    const driver = await freshDriver();
+    await migrate(driver);
+
+    const tableNames = (
+      await driver.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+    ).map((row) => row.name);
+    expect(tableNames).toContain("works");
+    expect(tableNames).not.toContain("karya");
+  });
+});
+
+describe("migrate: legacy work media columns", () => {
+  test("copies media into work_parts before dropping columns", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya (
+      CREATE TABLE works (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        judul TEXT NOT NULL,
-        deskripsi TEXT,
-        kategori TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
         media_path TEXT,
         media_type TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO karya (id, user_id, judul, media_path, media_type)
+      INSERT INTO works (id, user_id, title, media_path, media_type)
       VALUES ('k1', 'u1', 'Old work', 'uploads/old.png', 'image/png');
     `);
 
     await migrate(driver);
 
-    const cols = await columns(driver, "karya");
+    const cols = await columns(driver, "works");
     expect(cols.includes("media_path")).toBe(false);
     expect(cols.includes("media_type")).toBe(false);
 
     const parts = await driver.all<{
-      karya_id: string;
-      kategori: string;
+      work_id: string;
+      category: string;
       media_path: string;
       media_type: string;
-    }>("SELECT karya_id, kategori, media_path, media_type FROM karya_parts");
+    }>("SELECT work_id, category, media_path, media_type FROM work_parts");
     expect(parts).toHaveLength(1);
     expect(parts[0]).toMatchObject({
-      karya_id: "k1",
-      kategori: "background",
+      work_id: "k1",
+      category: "background",
       media_path: "uploads/old.png",
       media_type: "image/png",
     });
@@ -68,47 +199,47 @@ describe("migrate: legacy karya media columns", () => {
 
   test("is idempotent on a legacy database too", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya (
+      CREATE TABLE works (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        judul TEXT NOT NULL,
-        deskripsi TEXT,
-        kategori TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
         media_path TEXT,
         media_type TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO karya (id, user_id, judul, media_path, media_type)
+      INSERT INTO works (id, user_id, title, media_path, media_type)
       VALUES ('k1', 'u1', 'Old work', 'uploads/old.png', 'image/png');
     `);
 
     await migrate(driver);
     await migrate(driver);
 
-    const parts = await driver.all("SELECT id FROM karya_parts");
+    const parts = await driver.all("SELECT id FROM work_parts");
     expect(parts).toHaveLength(1);
   });
 });
 
 describe("migrate: columns added after the first release", () => {
-  test("backfills karya columns (tipe, status, takedown_*, view_box, render_mode)", async () => {
+  test("backfills work columns (type, status, takedown_*, view_box, render_mode)", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya (
+      CREATE TABLE works (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        judul TEXT NOT NULL,
-        deskripsi TEXT,
-        kategori TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO karya (id, user_id, judul) VALUES ('k1', 'u1', 'Legacy work');
+      INSERT INTO works (id, user_id, title) VALUES ('k1', 'u1', 'Legacy work');
     `);
 
     await migrate(driver);
 
-    const cols = await columns(driver, "karya");
+    const cols = await columns(driver, "works");
     for (const name of [
-      "tipe",
+      "type",
       "status",
       "takedown_reason",
       "takedown_by",
@@ -120,14 +251,14 @@ describe("migrate: columns added after the first release", () => {
     }
 
     const row = await driver.get<{
-      tipe: string;
+      type: string;
       status: string;
       view_box: string;
       render_mode: string;
       takedown_reason: string | null;
-    }>("SELECT tipe, status, view_box, render_mode, takedown_reason FROM karya WHERE id = 'k1'");
+    }>("SELECT type, status, view_box, render_mode, takedown_reason FROM works WHERE id = 'k1'");
     expect(row).toMatchObject({
-      tipe: "2d",
+      type: "2d",
       status: "published",
       view_box: "0 0 900 1200",
       render_mode: "canvas",
@@ -170,11 +301,11 @@ describe("migrate: columns added after the first release", () => {
     });
   });
 
-  test("adds karya_slots.size_ratio to an old slots table", async () => {
+  test("adds work_slots.size_ratio to an old slots table", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya_slots (
+      CREATE TABLE work_slots (
         id TEXT PRIMARY KEY,
-        karya_id TEXT NOT NULL,
+        work_id TEXT NOT NULL,
         slot_key TEXT NOT NULL,
         label TEXT NOT NULL,
         z_index INTEGER NOT NULL DEFAULT 0,
@@ -187,46 +318,46 @@ describe("migrate: columns added after the first release", () => {
 
     await migrate(driver);
 
-    expect(await columns(driver, "karya_slots")).toContain("size_ratio");
+    expect(await columns(driver, "work_slots")).toContain("size_ratio");
   });
 });
 
 describe("migrate: legacy slugs and manual-part layout", () => {
   test("renames Indonesian slugs to English (desain→design, kepala→head, badan→body)", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya (
+      CREATE TABLE works (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        judul TEXT NOT NULL,
-        deskripsi TEXT,
-        kategori TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      CREATE TABLE karya_parts (
+      CREATE TABLE work_parts (
         id TEXT PRIMARY KEY,
-        karya_id TEXT NOT NULL,
-        kategori TEXT NOT NULL,
+        work_id TEXT NOT NULL,
+        category TEXT NOT NULL,
         media_path TEXT NOT NULL,
         media_type TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO karya (id, user_id, judul, kategori) VALUES
+      INSERT INTO works (id, user_id, title, category) VALUES
         ('k1', 'u1', 'Satu', 'desain'),
         ('k2', 'u1', 'Dua', 'ilustrasi'),
         ('k3', 'u1', 'Tiga', 'fotografi'),
         ('k4', 'u1', 'Empat', 'lainnya'),
         ('k5', 'u1', 'Lima', 'motion');
-      INSERT INTO karya_parts (id, karya_id, kategori, media_path) VALUES
+      INSERT INTO work_parts (id, work_id, category, media_path) VALUES
         ('p1', 'k1', 'kepala', 'uploads/head.png'),
         ('p2', 'k1', 'badan', 'uploads/body.png');
     `);
 
     await migrate(driver);
 
-    const karya = await driver.all<{ id: string; kategori: string }>(
-      "SELECT id, kategori FROM karya ORDER BY id"
+    const work = await driver.all<{ id: string; category: string }>(
+      "SELECT id, category FROM works ORDER BY id"
     );
-    expect(karya.map((k) => k.kategori)).toEqual([
+    expect(work.map((k) => k.category)).toEqual([
       "design",
       "illustration",
       "photography",
@@ -234,32 +365,32 @@ describe("migrate: legacy slugs and manual-part layout", () => {
       "motion",
     ]);
 
-    const parts = await driver.all<{ id: string; kategori: string }>(
-      "SELECT id, kategori FROM karya_parts ORDER BY id"
+    const parts = await driver.all<{ id: string; category: string }>(
+      "SELECT id, category FROM work_parts ORDER BY id"
     );
-    expect(parts.map((p) => p.kategori)).toEqual(["head", "body"]);
+    expect(parts.map((p) => p.category)).toEqual(["head", "body"]);
   });
 
   test("gives legacy parts a slot, anchors and a default (LEGACY_PRESET)", async () => {
     const driver = await freshDriver(`
-      CREATE TABLE karya (
+      CREATE TABLE works (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        judul TEXT NOT NULL,
-        deskripsi TEXT,
-        kategori TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      CREATE TABLE karya_parts (
+      CREATE TABLE work_parts (
         id TEXT PRIMARY KEY,
-        karya_id TEXT NOT NULL,
-        kategori TEXT NOT NULL,
+        work_id TEXT NOT NULL,
+        category TEXT NOT NULL,
         media_path TEXT NOT NULL,
         media_type TEXT,
         created_at TEXT DEFAULT (datetime('now'))
       );
-      INSERT INTO karya (id, user_id, judul, kategori) VALUES ('k1', 'u1', 'Satu', 'design');
-      INSERT INTO karya_parts (id, karya_id, kategori, media_path, created_at) VALUES
+      INSERT INTO works (id, user_id, title, category) VALUES ('k1', 'u1', 'Satu', 'design');
+      INSERT INTO work_parts (id, work_id, category, media_path, created_at) VALUES
         ('p-head-new', 'k1', 'head', 'uploads/head-new.png', datetime('now')),
         ('p-head-old', 'k1', 'head', 'uploads/head-old.png', datetime('now', '-1 day')),
         ('p-body', 'k1', 'body', 'uploads/body.png', datetime('now')),
@@ -274,7 +405,7 @@ describe("migrate: legacy slugs and manual-part layout", () => {
       z_index: number;
       anchor_x: number;
       anchor_y: number;
-    }>("SELECT slot_key, label, z_index, anchor_x, anchor_y FROM karya_slots ORDER BY slot_key");
+    }>("SELECT slot_key, label, z_index, anchor_x, anchor_y FROM work_slots ORDER BY slot_key");
     expect(slots).toHaveLength(3);
     expect(slots[0]).toMatchObject({ slot_key: "background", label: "Background", z_index: 0 });
     expect(slots[1]).toMatchObject({ slot_key: "body", label: "Body", z_index: 20, anchor_y: 1 });
@@ -287,7 +418,7 @@ describe("migrate: legacy slugs and manual-part layout", () => {
       anchor_y: number;
       width_ratio: number | null;
       is_default: number;
-    }>("SELECT id, slot_id, anchor_x, anchor_y, width_ratio, is_default FROM karya_parts");
+    }>("SELECT id, slot_id, anchor_x, anchor_y, width_ratio, is_default FROM work_parts");
 
     // Every legacy part is attached to a slot now.
     expect(parts.every((p) => p.slot_id !== null)).toBe(true);

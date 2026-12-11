@@ -177,18 +177,18 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
   async function setup() {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Vector", deskripsi: "", kategori: "illustration" }).toString(),
+      body: new URLSearchParams({ title: "Vector", description: "", category: "illustration" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
-    await app.request(`/studio/karya/${karyaId}/canvas`, {
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/canvas`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
     });
-    return { app, cookie, karyaId };
+    return { app, cookie, workId };
   }
 
   const svgFile = (name: string, inner: string) =>
@@ -198,10 +198,10 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
       { type: "image/svg+xml" }
     );
 
-  async function upload(app: any, cookie: string, karyaId: string, files: File[]) {
+  async function upload(app: any, cookie: string, workId: string, files: File[]) {
     const form = new FormData();
     for (const file of files) form.append("media", file);
-    return app.request(`/studio/karya/${karyaId}/layers/svg`, {
+    return app.request(`/studio/works/${workId}/layers/svg`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
       body: form,
@@ -209,15 +209,15 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
   }
 
   test("one SVG per layer becomes a master document", async () => {
-    const { app, cookie, karyaId } = await setup();
-    const res = await upload(app, cookie, karyaId, [
+    const { app, cookie, workId } = await setup();
+    const res = await upload(app, cookie, workId, [
       svgFile("background.svg", `<rect width="400" height="500" fill="#fdf3d7"/>`),
       svgFile("head.svg", `<circle cx="200" cy="150" r="70" fill="#ffd9b3"/>`),
       svgFile("head2.svg", `<circle cx="200" cy="150" r="60" fill="#e8a100"/>`),
     ]);
     expect(res.status).toBe(302);
 
-    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const page = await (await app.request(`/works/${workId}`)).text();
     // whole composition in one response, as inline SVG groups
     expect(page).toContain('id="compose-vector"');
     // count markers inside the canvas document only (thumbnails carry them too)
@@ -231,51 +231,51 @@ describe("Web — vector mode (upload SVG layers, render one document)", () => {
     expect(page).toContain('data-slot-key="head"');
 
     // ?head=head2 hides the other variant server-side
-    const chosen = await (await app.request(`/karya/${karyaId}?head=head2`)).text();
+    const chosen = await (await app.request(`/works/${workId}?head=head2`)).text();
     expect(chosen.match(/display="none"/g)?.length).toBe(1);
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
   });
 
   test("an SVG from another artboard is rejected", async () => {
-    const { app, cookie, karyaId } = await setup();
+    const { app, cookie, workId } = await setup();
     const wrongSize = new File(
       [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><circle cx="1" cy="1" r="1"/></svg>`],
       "big.svg",
       { type: "image/svg+xml" }
     );
-    const res = await upload(app, cookie, karyaId, [wrongSize]);
+    const res = await upload(app, cookie, workId, [wrongSize]);
     expect(res.status).toBe(302);
 
     // nothing was stored: no layer card, no vector document
-    const builder = await (await app.request(`/studio/karya/${karyaId}/slots`, { headers: { cookie } })).text();
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
     expect(builder).not.toContain('id="slot-card-');
-    const publicPage = await (await app.request(`/karya/${karyaId}`)).text();
+    const publicPage = await (await app.request(`/works/${workId}`)).text();
     expect(publicPage).not.toContain("compose-vector");
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
   });
 
   test("a hostile SVG is never stored", async () => {
-    const { app, cookie, karyaId } = await setup();
+    const { app, cookie, workId } = await setup();
     const evil = new File(
       [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500"><script>alert(1)</script><circle cx="1" cy="1" r="1"/></svg>`],
       "evil.svg",
       { type: "image/svg+xml" }
     );
-    await upload(app, cookie, karyaId, [evil]);
+    await upload(app, cookie, workId, [evil]);
 
-    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const page = await (await app.request(`/works/${workId}`)).text();
     expect(page).not.toContain("<script>alert(1)</script>");
     expect(page).not.toContain("compose-vector");
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
@@ -286,13 +286,13 @@ describe("Web — vector layer naming", () => {
   test("trailing digits make a variant of the same layer", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Names", deskripsi: "", kategori: "illustration" }).toString(),
+      body: new URLSearchParams({ title: "Names", description: "", category: "illustration" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
-    await app.request(`/studio/karya/${karyaId}/canvas`, {
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/canvas`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
@@ -310,13 +310,13 @@ describe("Web — vector layer naming", () => {
       const file = svg(`<circle cx="200" cy="${100 + index * 10}" r="10" fill="#123456"/>`);
       form.append("media", new File([file], name, { type: "image/svg+xml" }));
     });
-    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+    await app.request(`/studio/works/${workId}/layers/svg`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
       body: form,
     });
 
-    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const page = await (await app.request(`/works/${workId}`)).text();
     // three head variants land in ONE layer, legs in another
     const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
     expect(sections.sort()).toEqual(["head", "legs"]);
@@ -326,7 +326,7 @@ describe("Web — vector layer naming", () => {
     expect(page).toContain('data-part="head-2"');
     expect(page).toContain('data-part="head3"');
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
@@ -337,13 +337,13 @@ describe("Web — vector file naming forms", () => {
   test("head.gold.svg is a variant of head, not a new layer", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Dots", deskripsi: "", kategori: "illustration" }).toString(),
+      body: new URLSearchParams({ title: "Dots", description: "", category: "illustration" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
-    await app.request(`/studio/karya/${karyaId}/canvas`, {
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/canvas`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ canvas_w: "200", canvas_h: "300" }).toString(),
@@ -358,13 +358,13 @@ describe("Web — vector file naming forms", () => {
         })
       );
     }
-    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+    await app.request(`/studio/works/${workId}/layers/svg`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
       body: form,
     });
 
-    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const page = await (await app.request(`/works/${workId}`)).text();
     const sections = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
     expect(sections.sort()).toEqual(["head", "legs"]);
     const canvas = page.slice(page.indexOf('id="compose-vector"'), page.indexOf('data-slot-section'));
@@ -372,7 +372,7 @@ describe("Web — vector file naming forms", () => {
     expect(page).toContain('data-part="head.gold"');
     expect(page).toContain('data-part="head.navy"');
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
@@ -383,13 +383,13 @@ describe("Web — stacking order from file names", () => {
   test("numeric prefix pins the layer order", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Ordered", deskripsi: "", kategori: "illustration" }).toString(),
+      body: new URLSearchParams({ title: "Ordered", description: "", category: "illustration" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
-    await app.request(`/studio/karya/${karyaId}/canvas`, {
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/canvas`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ canvas_w: "200", canvas_h: "300" }).toString(),
@@ -405,13 +405,13 @@ describe("Web — stacking order from file names", () => {
         })
       );
     }
-    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+    await app.request(`/studio/works/${workId}/layers/svg`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
       body: form,
     });
 
-    const page = await (await app.request(`/karya/${karyaId}`)).text();
+    const page = await (await app.request(`/works/${workId}`)).text();
     const order = [...page.matchAll(/data-slot-section="([^"]+)"/g)].map((m) => m[1]!);
     expect(order.sort()).toEqual(["background", "body", "head"]);
 
@@ -419,7 +419,7 @@ describe("Web — stacking order from file names", () => {
     const svg = page.slice(page.indexOf('id="compose-vector"'));
     expect(svg.indexOf('data-slot="background"')).toBeLessThan(svg.indexOf('data-slot="head"'));
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });
@@ -430,12 +430,12 @@ describe("Web — vector guide page", () => {
   test("explains the export standard and needs auth", async () => {
     const app = await createTestApp();
 
-    const guest = await app.request("/studio/publications/vector-guide");
+    const guest = await app.request("/studio/works/vector-guide");
     expect(guest.status).toBe(302);
     expect(guest.headers.get("location")).toContain("/studio/login");
 
     const cookie = await registerUser(app);
-    const res = await app.request("/studio/publications/vector-guide", { headers: { cookie } });
+    const res = await app.request("/studio/works/vector-guide", { headers: { cookie } });
     expect(res.status).toBe(200);
     const html = await res.text();
 
@@ -452,14 +452,14 @@ describe("Web — vector guide page", () => {
     expect(html).toContain("What gets rejected");
     expect(html).toContain("Different viewBox per file");
     // the sample pack is a download, not a terminal command
-    expect(html).toContain("/studio/publications/vector-guide/pack.zip");
+    expect(html).toContain("/studio/works/vector-guide/pack.zip");
   });
 
   test("publications links to it", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const html = await (await app.request("/studio/publications", { headers: { cookie } })).text();
-    expect(html).toContain('href="/studio/publications/vector-guide"');
+    const html = await (await app.request("/studio/works", { headers: { cookie } })).text();
+    expect(html).toContain('href="/studio/works/vector-guide"');
   });
 });
 
@@ -497,12 +497,12 @@ describe("Web — sample pack download (no terminal needed)", () => {
   test("requires auth and serves a zip the OS can open", async () => {
     const app = await createTestApp();
 
-    const guest = await app.request("/studio/publications/vector-guide/pack.zip");
+    const guest = await app.request("/studio/works/vector-guide/pack.zip");
     expect(guest.status).toBe(302);
     expect(guest.headers.get("location")).toContain("/studio/login");
 
     const cookie = await registerUser(app);
-    const res = await app.request("/studio/publications/vector-guide/pack.zip", { headers: { cookie } });
+    const res = await app.request("/studio/works/vector-guide/pack.zip", { headers: { cookie } });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("content-disposition")).toContain("cosign-vector-pack.zip");
@@ -522,9 +522,9 @@ describe("Web — sample pack download (no terminal needed)", () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
     const html = await (
-      await app.request("/studio/publications/vector-guide", { headers: { cookie } })
+      await app.request("/studio/works/vector-guide", { headers: { cookie } })
     ).text();
-    expect(html).toContain('href="/studio/publications/vector-guide/pack.zip"');
+    expect(html).toContain('href="/studio/works/vector-guide/pack.zip"');
     expect(html).toContain("Download the sample pack");
     // the page is for designers: no terminal commands anywhere on it
     expect(html).not.toContain("bun run seed");
@@ -536,13 +536,13 @@ describe("Web — vector works on cards", () => {
   test("explore card inlines the composed SVG, no /uploads/uploads or raw svg <img>", async () => {
     const app = await createTestApp();
     const cookie = await registerUser(app);
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Card Vector", deskripsi: "", kategori: "illustration" }).toString(),
+      body: new URLSearchParams({ title: "Card Vector", description: "", category: "illustration" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
-    await app.request(`/studio/karya/${karyaId}/canvas`, {
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/canvas`, {
       method: "POST",
       headers: { cookie, ...formPostHeaders },
       body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
@@ -559,7 +559,7 @@ describe("Web — vector works on cards", () => {
         { type: "image/svg+xml" }
       ));
     }
-    await app.request(`/studio/karya/${karyaId}/layers/svg`, {
+    await app.request(`/studio/works/${workId}/layers/svg`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
       body: form,
@@ -573,7 +573,7 @@ describe("Web — vector works on cards", () => {
     // the composed markup must be wrapped in an <svg> so the browser can draw it
     expect(home).toMatch(/<svg[^>]*viewBox="0 0 400 500"[^>]*>\s*<g data-slot="background"/);
 
-    await app.request(`/studio/karya/${karyaId}/delete`, {
+    await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
     });

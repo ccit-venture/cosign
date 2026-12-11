@@ -117,8 +117,8 @@
         <% it.works.forEach(function (k) { %>
           <li class="py-2.5 flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <a href="/admin/works/<%= k.id %>" class="font-semibold text-sm text-studio-navy hover:underline truncate block"><%= k.judul %></a>
-              <p class="text-xs text-slate-500"><%= k.kategori %> · <%= k.like_count %> likes</p>
+              <a href="/admin/works/<%= k.id %>" class="font-semibold text-sm text-studio-navy hover:underline truncate block"><%= k.title %></a>
+              <p class="text-xs text-slate-500"><%= k.category %> · <%= k.like_count %> likes</p>
             </div>
             <% if (k.status === "taken_down") { %>
               <span class="text-[10px] font-bold uppercase bg-red-100 text-red-700 px-1.5 py-0.5 rounded shrink-0">hidden</span>

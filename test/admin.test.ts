@@ -52,7 +52,7 @@ async function createAppWithDb() {
 describe("Admin — access control", () => {
   test("guest → 302 /studio/login for every admin page", async () => {
     const app = await createTestApp();
-    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
+    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/logs"]) {
       const res = await app.request(path);
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(
@@ -65,7 +65,7 @@ describe("Admin — access control", () => {
     const app = await createTestApp();
     const cookie = await registerUser(app, "member1");
 
-    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
+    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/logs"]) {
       const res = await app.request(path, { headers: { cookie } });
       expect(res.status).toBe(403);
     }
@@ -80,7 +80,7 @@ describe("Admin — access control", () => {
     const id = (await users.idByUsername("boss"))!;
     await users.setRole(id, "admin");
 
-    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
+    for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/logs"]) {
       const res = await app.request(path, { headers: { cookie } });
       expect(res.status).toBe(200);
     }
@@ -302,47 +302,47 @@ describe("Admin — takedown & restore", () => {
     const authorCookie = await registerUser(app, "author");
     const authorId = (await users.idByUsername("author"))!;
 
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie: authorCookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Naughty Poster", deskripsi: "", kategori: "design" }).toString(),
+      body: new URLSearchParams({ title: "Naughty Poster", description: "", category: "design" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    const workId = create.headers.get("location")!.split("/").pop()!;
 
-    return { app, driver, users, adminCookie, authorCookie, authorId, karyaId };
+    return { app, driver, users, adminCookie, authorCookie, authorId, workId };
   }
 
   test("takedown hides the work from explore, profile and public page", async () => {
-    const { app, adminCookie, authorCookie, karyaId } = await fixture();
+    const { app, adminCookie, authorCookie, workId } = await fixture();
 
     // Visible before moderation
     expect(await (await app.request("/")).text()).toContain("Naughty Poster");
-    expect(await (await app.request(`/karya/${karyaId}`)).text()).toContain("Naughty Poster");
+    expect(await (await app.request(`/works/${workId}`)).text()).toContain("Naughty Poster");
 
-    const res = await app.request(`/admin/works/${karyaId}/takedown`, {
+    const res = await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "Inappropriate imagery" }).toString(),
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/admin/works/${karyaId}`);
+    expect(res.headers.get("location")).toBe(`/admin/works/${workId}`);
 
     // Gone from public surfaces
     expect(await (await app.request("/")).text()).not.toContain("Naughty Poster");
-    expect(await (await app.request("/profil/author")).text()).not.toContain("Naughty Poster");
-    const detail = await app.request(`/karya/${karyaId}`);
+    expect(await (await app.request("/profile/author")).text()).not.toContain("Naughty Poster");
+    const detail = await app.request(`/works/${workId}`);
     expect(detail.status).toBe(302);
     expect(detail.headers.get("location")).toBe("/");
 
     // Owner still sees it in their studio (soft delete = data intact)
     expect(
-      await (await app.request("/studio/publications", { headers: { cookie: authorCookie } })).text()
+      await (await app.request("/studio/works", { headers: { cookie: authorCookie } })).text()
     ).toContain("Naughty Poster");
   });
 
   test("takedown without a reason is rejected", async () => {
-    const { app, adminCookie, karyaId } = await fixture();
-    const res = await app.request(`/admin/works/${karyaId}/takedown`, {
+    const { app, adminCookie, workId } = await fixture();
+    const res = await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "   " }).toString(),
@@ -352,7 +352,7 @@ describe("Admin — takedown & restore", () => {
     // stale "Account created" flash from registration, which would win).
     const sid = adminCookie.split(";")[0];
     const page = await (
-      await app.request(`/admin/works/${karyaId}`, {
+      await app.request(`/admin/works/${workId}`, {
         headers: { cookie: `${sid}; ${cookieFrom(res)}` },
       })
     ).text();
@@ -362,10 +362,10 @@ describe("Admin — takedown & restore", () => {
   });
 
   test("reason comes from presets; \"Other\" reveals a custom field", async () => {
-    const { app, adminCookie, karyaId } = await fixture();
+    const { app, adminCookie, workId } = await fixture();
 
     const page = await (
-      await app.request(`/admin/works/${karyaId}`, { headers: { cookie: adminCookie } })
+      await app.request(`/admin/works/${workId}`, { headers: { cookie: adminCookie } })
     ).text();
 
     // Preset list is rendered as radios, with the custom field hidden by default
@@ -377,22 +377,22 @@ describe("Admin — takedown & restore", () => {
     expect(page).toContain('id="takedown-submit" disabled');
 
     // A preset is stored as-is
-    await app.request(`/admin/works/${karyaId}/takedown`, {
+    await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "Spam or misleading content" }).toString(),
     });
     const after = await (
-      await app.request(`/admin/works/${karyaId}`, { headers: { cookie: adminCookie } })
+      await app.request(`/admin/works/${workId}`, { headers: { cookie: adminCookie } })
     ).text();
     expect(after).toContain("Spam or misleading content");
   });
 
   test("custom reason is used only when \"Other\" is picked", async () => {
-    const { app, adminCookie, karyaId } = await fixture();
+    const { app, adminCookie, workId } = await fixture();
 
     // "Other" + custom text → stored custom text
-    await app.request(`/admin/works/${karyaId}/takedown`, {
+    await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({
@@ -401,13 +401,13 @@ describe("Admin — takedown & restore", () => {
       }).toString(),
     });
     const page = await (
-      await app.request(`/admin/works/${karyaId}`, { headers: { cookie: adminCookie } })
+      await app.request(`/admin/works/${workId}`, { headers: { cookie: adminCookie } })
     ).text();
     expect(page).toContain("Contains a classmate&#39;s photo without consent");
   });
 
   test("\"Other\" without custom text, and unknown values, are rejected", async () => {
-    const { app, adminCookie, karyaId } = await fixture();
+    const { app, adminCookie, workId } = await fixture();
 
     const badBodies: Record<string, string>[] = [
       { reason: "Other (write your own)", custom_reason: "   " },
@@ -415,7 +415,7 @@ describe("Admin — takedown & restore", () => {
       { reason: "" },
     ];
     for (const body of badBodies) {
-      await app.request(`/admin/works/${karyaId}/takedown`, {
+      await app.request(`/admin/works/${workId}/takedown`, {
         method: "POST",
         headers: { cookie: adminCookie, ...formPostHeaders },
         body: new URLSearchParams(body).toString(),
@@ -427,24 +427,24 @@ describe("Admin — takedown & restore", () => {
   });
 
   test("restore makes the work public again", async () => {
-    const { app, adminCookie, karyaId } = await fixture();
-    await app.request(`/admin/works/${karyaId}/takedown`, {
+    const { app, adminCookie, workId } = await fixture();
+    await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "Test" }).toString(),
     });
-    const res = await app.request(`/admin/works/${karyaId}/restore`, {
+    const res = await app.request(`/admin/works/${workId}/restore`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formHeaders },
     });
     expect(res.status).toBe(302);
     expect(await (await app.request("/")).text()).toContain("Naughty Poster");
-    expect((await app.request(`/karya/${karyaId}`)).status).toBe(200);
+    expect((await app.request(`/works/${workId}`)).status).toBe(200);
   });
 
   test("member cannot take a work down (403)", async () => {
-    const { app, authorCookie, karyaId } = await fixture();
-    const res = await app.request(`/admin/works/${karyaId}/takedown`, {
+    const { app, authorCookie, workId } = await fixture();
+    const res = await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: authorCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "self-serve" }).toString(),
@@ -465,14 +465,14 @@ describe("Admin — suspend & reactivate", () => {
     const userCookie = await registerUser(app, "troll");
     const userId = (await users.idByUsername("troll"))!;
 
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie: userCookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Troll Work", deskripsi: "", kategori: "design" }).toString(),
+      body: new URLSearchParams({ title: "Troll Work", description: "", category: "design" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    const workId = create.headers.get("location")!.split("/").pop()!;
 
-    return { app, users, adminCookie, userCookie, userId, karyaId };
+    return { app, users, adminCookie, userCookie, userId, workId };
   }
 
   test("suspend kills the session, blocks login and hides their works", async () => {
@@ -506,8 +506,8 @@ describe("Admin — suspend & reactivate", () => {
 
     // Their content disappears from the public site
     expect(await (await app.request("/")).text()).not.toContain("Troll Work");
-    const profil = await app.request("/profil/troll");
-    expect(profil.status).toBe(302);
+    const profile = await app.request("/profile/troll");
+    expect(profile.status).toBe(302);
   });
 
   test("reactivate restores access and content", async () => {
@@ -559,13 +559,13 @@ describe("Admin — pagination, filter & search", () => {
 
     const authorCookie = await registerUser(app, "author");
     for (let i = 1; i <= works; i++) {
-      await app.request("/studio/publications", {
+      await app.request("/studio/works", {
         method: "POST",
         headers: { cookie: authorCookie, ...formPostHeaders },
         body: new URLSearchParams({
-          judul: `Work ${String(i).padStart(2, "0")}`,
-          deskripsi: "",
-          kategori: "design",
+          title: `Work ${String(i).padStart(2, "0")}`,
+          description: "",
+          category: "design",
         }).toString(),
       });
     }
@@ -625,7 +625,7 @@ describe("Admin — pagination, filter & search", () => {
 
   test("works: filter by status", async () => {
     const { app, driver, bossCookie } = await seed(3, 0);
-    await driver.run("UPDATE karya SET status = 'taken_down' WHERE judul = ?", ["Work 02"]);
+    await driver.run("UPDATE works SET status = 'taken_down' WHERE title = ?", ["Work 02"]);
 
     const hidden = await (
       await app.request("/admin/works?status=taken_down", { headers: { cookie: bossCookie } })
@@ -684,7 +684,7 @@ describe("Admin — activity log (pagination & filters)", () => {
     const otherId = (await model.idByUsername("other"))!;
     await model.setRole(otherId, "admin");
 
-    const actions = ["karya.takedown", "karya.restore", "user.suspend"];
+    const actions = ["work.takedown", "work.restore", "user.suspend"];
     for (let i = 1; i <= rows; i++) {
       await driver.run(
         "INSERT INTO moderation_log (id, admin_id, action, target_type, target_id, reason) VALUES (?, ?, ?, ?, ?, ?)",
@@ -692,7 +692,7 @@ describe("Admin — activity log (pagination & filters)", () => {
           `log-${i}`,
           i % 2 === 0 ? bossId : otherId,
           actions[i % actions.length],
-          "karya",
+          "work",
           `target-${i}`,
           `reason ${i}`,
         ]
@@ -704,19 +704,19 @@ describe("Admin — activity log (pagination & filters)", () => {
   test("12 per page with a working pager", async () => {
     const { app, bossCookie } = await seedLog(20);
 
-    const p1 = await (await app.request("/admin/log", { headers: { cookie: bossCookie } })).text();
+    const p1 = await (await app.request("/admin/logs", { headers: { cookie: bossCookie } })).text();
     expect(p1).toContain("Showing");
     expect(p1).toContain("1–12");
     expect(p1).toContain("20</span>");
-    expect(p1).toContain('href="/admin/log?page=2"');
+    expect(p1).toContain('href="/admin/logs?page=2"');
 
     const p2 = await (
-      await app.request("/admin/log?page=2", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?page=2", { headers: { cookie: bossCookie } })
     ).text();
     expect(p2).toContain("13–20");
 
     const clamped = await (
-      await app.request("/admin/log?page=99", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?page=99", { headers: { cookie: bossCookie } })
     ).text();
     expect(clamped).toContain("13–20");
   });
@@ -725,27 +725,27 @@ describe("Admin — activity log (pagination & filters)", () => {
     const { app, bossCookie } = await seedLog(20);
 
     const filtered = await (
-      await app.request("/admin/log?action=karya.restore", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?action=work.restore", { headers: { cookie: bossCookie } })
     ).text();
-    expect(body(filtered)).toContain("karya.restore");
+    expect(body(filtered)).toContain("work.restore");
     expect(body(filtered)).not.toContain("user.suspend");
     // dropdown still offers the other actions
     expect(filtered).toContain('value="user.suspend"');
     // the pager link keeps the filter
-    expect(filtered).toContain("action=karya.restore");
+    expect(filtered).toContain("action=work.restore");
   });
 
   test("filter by admin", async () => {
     const { app, bossCookie, bossId, otherId } = await seedLog(20);
 
     const mine = await (
-      await app.request("/admin/log?admin=boss", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?admin=boss", { headers: { cookie: bossCookie } })
     ).text();
     expect(body(mine)).toContain("@boss");
     expect(body(mine)).not.toContain("@other");
 
     const theirs = await (
-      await app.request("/admin/log?admin=other", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?admin=other", { headers: { cookie: bossCookie } })
     ).text();
     expect(body(theirs)).toContain("@other");
     expect(body(theirs)).not.toContain("@boss");
@@ -754,7 +754,7 @@ describe("Admin — activity log (pagination & filters)", () => {
 
     // legacy UUID links still resolve
     const byId = await (
-      await app.request(`/admin/log?admin=${otherId}`, { headers: { cookie: bossCookie } })
+      await app.request(`/admin/logs?admin=${otherId}`, { headers: { cookie: bossCookie } })
     ).text();
     expect(body(byId)).toContain("@other");
     expect(body(byId)).not.toContain("@boss");
@@ -764,7 +764,7 @@ describe("Admin — activity log (pagination & filters)", () => {
     const { app, bossCookie, bossId } = await seedLog(20);
 
     const combined = await (
-      await app.request("/admin/log?admin=boss&action=user.suspend", {
+      await app.request("/admin/logs?admin=boss&action=user.suspend", {
         headers: { cookie: bossCookie },
       })
     ).text();
@@ -773,7 +773,7 @@ describe("Admin — activity log (pagination & filters)", () => {
     expect(body(combined)).not.toContain("@other");
 
     const none = await (
-      await app.request("/admin/log?action=user.promote", { headers: { cookie: bossCookie } })
+      await app.request("/admin/logs?action=user.promote", { headers: { cookie: bossCookie } })
     ).text();
     expect(none).toContain("No activity matches these filters.");
     expect(none).toContain("Clear");
@@ -782,12 +782,12 @@ describe("Admin — activity log (pagination & filters)", () => {
   test("dropdowns list only admins/actions present in the log", async () => {
     const { app, bossCookie } = await seedLog(9);
 
-    const html = await (await app.request("/admin/log", { headers: { cookie: bossCookie } })).text();
+    const html = await (await app.request("/admin/logs", { headers: { cookie: bossCookie } })).text();
     expect(html).toContain("All admins");
     expect(html).toContain("All actions");
     expect(html).toContain("@boss");
     expect(html).toContain("@other");
-    expect(html).toContain("karya.takedown");
+    expect(html).toContain("work.takedown");
     // never logged → not offered
     expect(html).not.toContain('value="user.promote"');
   });
@@ -841,19 +841,19 @@ describe("Admin — roles & audit log", () => {
     const { app, driver, users, adminCookie, plainId } = await fixture();
     const adminId = (await users.idByUsername("boss"))!;
 
-    const create = await app.request("/studio/publications", {
+    const create = await app.request("/studio/works", {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
-      body: new URLSearchParams({ judul: "Own Work", deskripsi: "", kategori: "design" }).toString(),
+      body: new URLSearchParams({ title: "Own Work", description: "", category: "design" }).toString(),
     });
-    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    const workId = create.headers.get("location")!.split("/").pop()!;
 
-    await app.request(`/admin/works/${karyaId}/takedown`, {
+    await app.request(`/admin/works/${workId}/takedown`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "Inappropriate imagery" }).toString(),
     });
-    await app.request(`/admin/works/${karyaId}/restore`, {
+    await app.request(`/admin/works/${workId}/restore`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formHeaders },
     });
@@ -868,15 +868,15 @@ describe("Admin — roles & audit log", () => {
     ));
 
     expect(rows.map((r) => r.action)).toEqual([
-      "karya.takedown",
-      "karya.restore",
+      "work.takedown",
+      "work.restore",
       "user.suspend",
     ]);
     expect(rows.every((r) => r.admin_id === adminId)).toBe(true);
     expect(rows[0].reason).toBe("Inappropriate imagery");
 
-    const logPage = await (await app.request("/admin/log", { headers: { cookie: adminCookie } })).text();
-    expect(logPage).toContain("karya.takedown");
+    const logPage = await (await app.request("/admin/logs", { headers: { cookie: adminCookie } })).text();
+    expect(logPage).toContain("work.takedown");
     expect(logPage).toContain("user.suspend");
     expect(logPage).toContain("@boss");
   });

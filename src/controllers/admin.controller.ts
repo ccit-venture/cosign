@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Db } from "../runtime";
 import { UserModel, type UserStatus } from "../models/user.model";
-import { KaryaModel } from "../models/karya.model";
+import { WorkModel } from "../models/work.model";
 import { CommentModel } from "../models/comment.model";
 import { ModerationModel } from "../models/moderation.model";
 import { requireAdmin } from "../middleware/admin.middleware";
@@ -17,7 +17,7 @@ export function adminController(db: Db) {
   const app = new Hono<AppEnv>();
 
   const users = new UserModel(db.driver);
-  const karya = new KaryaModel(db.driver);
+  const work = new WorkModel(db.driver);
   const comments = new CommentModel(db.driver);
   const log = new ModerationModel(db.driver);
 
@@ -86,20 +86,20 @@ export function adminController(db: Db) {
   // GET /admin — dashboard
   app.get("/", async (c) => {
     const allUsers = await users.listForAdmin();
-    const allKarya = await karya.listForAdmin();
+    const allWork = await work.listForAdmin();
     const counts = {
       users: allUsers.length,
       suspended: allUsers.filter((u) => u.status === "suspended").length,
       admins: allUsers.filter((u) => u.role === "admin").length,
-      works: allKarya.length,
-      takenDown: allKarya.filter((k) => k.status === "taken_down").length,
+      works: allWork.length,
+      takenDown: allWork.filter((k) => k.status === "taken_down").length,
       comments: await comments.countAll(),
     };
     return view(c, "admin/dashboard", {
       counts,
       actorRole: await actorRole(c),
       recentLog: await log.recent(8),
-      recentTakedowns: allKarya.filter((k) => k.status === "taken_down").slice(0, 5),
+      recentTakedowns: allWork.filter((k) => k.status === "taken_down").slice(0, 5),
     });
   });
 
@@ -111,11 +111,11 @@ export function adminController(db: Db) {
       status: status === "taken_down" || status === "published" ? status : undefined,
       q: q || undefined,
     };
-    const meta = pager(c, await karya.countForAdmin(filter));
-    const rows = await karya.listForAdminPage(filter, PER_PAGE, meta.offset);
+    const meta = pager(c, await work.countForAdmin(filter));
+    const rows = await work.listForAdminPage(filter, PER_PAGE, meta.offset);
     return view(c, "admin/works/index", {
-      karya: rows,
-      aktif: status,
+      work: rows,
+      active: status,
       q,
       meta,
     });
@@ -123,30 +123,30 @@ export function adminController(db: Db) {
 
   // GET /admin/works/:id — preview + moderation panel
   app.get("/works/:id", async (c) => {
-    const item = await karya.findById(c.req.param("id")!);
+    const item = await work.findById(c.req.param("id")!);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
     }
-    const rows = (await withComposition([item], karya)) as Array<
+    const rows = (await withComposition([item], work)) as Array<
       Record<string, unknown> & { parts: Record<string, string>; like_count: number }
     >;
     const withComp = rows[0];
     return view(c, "admin/works/show", {
-      karya: withComp,
+      work: withComp,
       raw: item,
       reasonOptions: TAKEDOWN_REASONS,
       otherReason: OTHER_REASON,
       author: await users.findForAdmin(item.user_id),
-      history: await log.forTarget("karya", item.id),
-      comments: await comments.byKarya(item.id),
+      history: await log.forTarget("work", item.id),
+      comments: await comments.byWork(item.id),
     });
   });
 
   // POST /admin/works/:id/takedown — soft delete with a reason
   app.post("/works/:id/takedown", async (c) => {
     const id = c.req.param("id")!;
-    const item = await karya.findById(id);
+    const item = await work.findById(id);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
@@ -166,34 +166,34 @@ export function adminController(db: Db) {
       );
       return redirect(c, `/admin/works/${id}`);
     }
-    await karya.takedown(id, c.get("userId") as string, reason);
+    await work.takedown(id, c.get("userId") as string, reason);
     await log.log({
       adminId: c.get("userId") as string,
-      action: "karya.takedown",
-      targetType: "karya",
+      action: "work.takedown",
+      targetType: "work",
       targetId: id,
       reason,
     });
-    flashSuccess(c, `"${item.judul}" is now hidden from the public site.`);
+    flashSuccess(c, `"${item.title}" is now hidden from the public site.`);
     return redirect(c, `/admin/works/${id}`);
   });
 
   // POST /admin/works/:id/restore — undo a takedown
   app.post("/works/:id/restore", async (c) => {
     const id = c.req.param("id")!;
-    const item = await karya.findById(id);
+    const item = await work.findById(id);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
     }
-    await karya.restore(id);
+    await work.restore(id);
     await log.log({
       adminId: c.get("userId") as string,
-      action: "karya.restore",
-      targetType: "karya",
+      action: "work.restore",
+      targetType: "work",
       targetId: id,
     });
-    flashSuccess(c, `"${item.judul}" is public again.`);
+    flashSuccess(c, `"${item.title}" is public again.`);
     return redirect(c, `/admin/works/${id}`);
   });
 
@@ -209,7 +209,7 @@ export function adminController(db: Db) {
     const rows = await users.listForAdminPage(filter, PER_PAGE, meta.offset);
     return view(c, "admin/users/index", {
       users: rows,
-      aktif: status,
+      active: status,
       q,
       meta,
       actorRole: await actorRole(c),
@@ -227,7 +227,7 @@ export function adminController(db: Db) {
       target,
       actorRole: await actorRole(c),
       isSelf: target.id === c.get("userId"),
-      works: (await karya.listForAdmin()).filter((k) => k.user_id === target.id),
+      works: (await work.listForAdmin()).filter((k) => k.user_id === target.id),
       history: await log.forTarget("user", target.id),
     });
   });
@@ -329,8 +329,8 @@ export function adminController(db: Db) {
     return redirect(c, `/admin/users/${id}`);
   });
 
-  // GET /admin/log — audit trail (paginated, filter by admin & action)
-  app.get("/log", async (c) => {
+  // GET /admin/logs — audit trail (paginated, filter by admin & action)
+  app.get("/logs", async (c) => {
     const adminFilter = c.req.query("admin") ?? "";
     const action = c.req.query("action") ?? "";
     const filter = {
@@ -342,8 +342,8 @@ export function adminController(db: Db) {
     return view(c, "admin/log", {
       entries,
       meta,
-      aktifAdmin: adminFilter,
-      aktifAction: action,
+      activeAdmin: adminFilter,
+      activeAction: action,
       adminOptions: await log.adminOptions(),
       actionOptions: await log.actionOptions(),
     });

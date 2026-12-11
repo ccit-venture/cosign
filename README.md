@@ -1,6 +1,6 @@
 # CoSign
 
-> Platform portofolio anak **Creative Media (CM)** — share karya, explore karya
+> Platform portofolio anak **Creative Media (CM)** — share work, explore work
 > teman, dan bangun identitas angkatan. Terinspirasi dari
 > [blush.design](https://blush.design/).
 
@@ -12,15 +12,15 @@
 
 ## Fitur
 
-- **Karya multi-layer** — karya disusun dari slot layer (`head`, `body`,
+- **Work multi-layer** — work disusun dari slot layer (`head`, `body`,
   `background`); tiap slot bisa menyimpan banyak varian. Customizer publik:
   ganti varian per slot + toggle visibilitas layer.
 - **Dua mode render** — `canvas` (part PNG dengan posisi/ukuran tersimpan) dan
   `vector` (satu file SVG per layer, digabung jadi satu dokumen, bisa diunduh).
-- **Karya 3D** — upload asset `glb|gltf|obj|fbx|stl|usdz` + viewer 3D interaktif.
-- **Sosial** — like, komentar, follow antar user, feed personal, profil publik.
-- **Studio** — dashboard, publications, settings (bio & avatar).
-- **Panel admin** — moderasi karya (takedown + alasan) dan akun (suspend),
+- **Work 3D** — upload asset `glb|gltf|obj|fbx|stl|usdz` + viewer 3D interactive.
+- **Sosial** — like, komentar, follow antar user, feed personal, profile publik.
+- **Studio** — dashboard, works, settings (bio & avatar).
+- **Panel admin** — moderasi work (takedown + alasan) dan akun (suspend),
   audit log, role `member` / `admin` / `superadmin`.
 
 ## Stack
@@ -64,7 +64,7 @@ bun run dev:css           # terminal kedua: watch Tailwind
 | `bun run admin:grant <username>` | jadikan `admin` |
 | `bun run superadmin:grant <username>` | jadikan `superadmin` |
 | `bun run admin:revoke <username>` | kembalikan ke `member` |
-| `bun run seed:vector [username] [--fill]` | tulis sampel vector ke `demo-assets/` (opsional buat karya demo) |
+| `bun run seed:vector [username] [--fill]` | tulis sampel vector ke `demo-assets/` (opsional buat work demo) |
 | `bun run seed:anchor <username>` | padanan raster (`canvas`) dari sampel yang sama |
 | `bun run vendor:htmx` | salin `htmx.min.js` ke `public/vendor/` |
 | `bun run views:build` | kompilasi template untuk Worker → `src/views.generated.ts` |
@@ -100,13 +100,13 @@ src/
 ├── worker.ts             # entry Cloudflare Workers (D1 + R2 + assets)
 ├── app.ts                # Hono app + middleware global (netral platform)
 ├── view.ts               # renderer Eta (di-inject per runtime) + flash helper
-├── runtime.ts            # Db (driver) + storage/password aktif
+├── runtime.ts            # Db (driver) + storage/password active
 ├── composition.ts        # komposisi layer (latest parts, like count)
 ├── svg.ts, zip.ts, uploads.ts, imagesize.ts, passwords.ts
 ├── data/                 # SqlDriver: bun-sqlite.ts, d1.ts, schema.ts, migrate.ts
 ├── platform/             # storage disk/R2, password argon2/PBKDF2
-├── models/               # query SQL async: user, session, karya, comment, follow, moderation
-├── controllers/          # auth, settings, page, karya, admin
+├── models/               # query SQL async: user, session, work, comment, follow, moderation
+├── controllers/          # auth, settings, page, work, admin
 ├── middleware/           # auth, admin, locals, rate-limit
 └── routes/web.ts         # semua route web
 views/                    # template Eta (layouts, partials, studio, homepage, admin)
@@ -117,32 +117,32 @@ test/                     # unit test
 wrangler.jsonc            # konfigurasi Cloudflare Workers (D1, R2, assets)
 ```
 
-Halaman utama: `/` (explore), `/feed`, `/profil/:username`, `/karya/:id`,
-`/studio/*` (auth, publications, layer builder, settings), `/admin/*`
+Halaman utama: `/` (explore), `/feed`, `/profile/:username`, `/works/:id`,
+`/studio/*` (auth, works, layer builder, settings), `/admin/*`
 (moderasi).
 
 Panduan ekspor layer SVG untuk tim desain ada di
-`/studio/publications/vector-guide` — termasuk unduhan 13 file sampel, tanpa
+`/studio/works/vector-guide` — termasuk unduhan 13 file sampel, tanpa
 perlu terminal.
 
 ## Aturan data & upload
 
-- Kategori karya: `design`, `illustration`, `photography`, `motion`, `other`.
-- Kategori part: `head`, `body`, `background`.
+- Category work: `design`, `illustration`, `photography`, `motion`, `other`.
+- Category part: `head`, `body`, `background`.
 - Batas: gambar **20MB** (`jpeg/png/gif/webp`), SVG **2MB**, asset 3D **50MB**,
   maks **12 layer**, **20 varian** per layer, komentar **1000** karakter.
-- File disimpan sebagai `uploads/<uuid>.<ext>`; hapus karya = hapus file juga.
-- Owner check wajib di semua route studio (`/studio/karya/:id`), admin dijaga
+- File disimpan sebagai `uploads/<uuid>.<ext>`; hapus work = hapus file juga.
+- Owner check wajib di semua route studio (`/studio/works/:id`), admin dijaga
   `requireAdmin`.
 
 ## Maintainer (CLI)
 
 Seeder sampel vector/raster — **tidak dibutuhkan tim desain**: mereka cukup
-mengunduh 13 file sampel lewat tombol di `/studio/publications/vector-guide`.
+mengunduh 13 file sampel lewat tombol di `/studio/works/vector-guide`.
 
 ```bash
 bun run seed:vector                     # 13 file SVG ke demo-assets/vector/
-bun run seed:vector <username> --fill   # sekaligus buat karya "Vector Sample"
+bun run seed:vector <username> --fill   # sekaligus buat work "Vector Sample"
 bun run seed:anchor <username>          # padanan raster (canvas) dari sampel sama
 ```
 
@@ -157,8 +157,8 @@ bun test && bun run typecheck
 ```
 
 DB test memakai SQLite **in-memory** (`test/helpers.ts`) — `data/app.db` tidak
-tersentuh. Cakupan: model (`user`, `session`, `karya`, `follow`), migrasi,
-alur web (auth, CRUD karya, upload, owner guard, like, komentar, profil,
+tersentuh. Cakupan: model (`user`, `session`, `work`, `follow`), migrasi,
+alur web (auth, CRUD work, upload, owner guard, like, komentar, profile,
 filter), panel admin, layer builder/anchor, sanitasi SVG, dan client JS
 (`happy-dom`).
 
@@ -206,7 +206,7 @@ transaksi D1, rate limit) ada di
 
 Project ini **open source** — kontribusi terbuka untuk siapa saja.
 
-1. **Fork** repository, lalu `git checkout -b feat/nama-fitur`
+1. **Fork** repository, lalu `git checkout -b feat/name-fitur`
 2. Jalankan `bun test` sebelum push
 3. Buka **Pull Request** dan isi template yang tersedia
 
@@ -219,8 +219,8 @@ Project ini **open source** — kontribusi terbuka untuk siapa saja.
 
 | Kontributor | Kontribusi |
 |---|---|
-| [@perogeremmer](https://github.com/perogeremmer) | Inisialisasi proyek, refactor MVC server-rendered, karya multi-part ([#7](https://github.com/ccit-venture/cosign/pull/7)) |
-| [@afaizulh](https://github.com/afaizulh) | [#8](https://github.com/ccit-venture/cosign/pull/8) hardening login & upload · [#10](https://github.com/ccit-venture/cosign/pull/10) edit + search/sort · [#11](https://github.com/ccit-venture/cosign/pull/11) like state & export PNG · [#12](https://github.com/ccit-venture/cosign/pull/12) karya 2D/3D · [#13](https://github.com/ccit-venture/cosign/pull/13) bio & avatar + komentar |
+| [@perogeremmer](https://github.com/perogeremmer) | Inisialisasi proyek, refactor MVC server-rendered, work multi-part ([#7](https://github.com/ccit-venture/cosign/pull/7)) |
+| [@afaizulh](https://github.com/afaizulh) | [#8](https://github.com/ccit-venture/cosign/pull/8) hardening login & upload · [#10](https://github.com/ccit-venture/cosign/pull/10) edit + search/sort · [#11](https://github.com/ccit-venture/cosign/pull/11) like state & export PNG · [#12](https://github.com/ccit-venture/cosign/pull/12) work 2D/3D · [#13](https://github.com/ccit-venture/cosign/pull/13) bio & avatar + komentar |
 | [@nabilalefqi-hash](https://github.com/nabilalefqi-hash) | [#9](https://github.com/ccit-venture/cosign/pull/9) session TTL, body limit, validasi username, cache Eta, typecheck + CI |
 
 **Institusi:** CEP CCIT-FTUI

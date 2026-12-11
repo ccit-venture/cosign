@@ -176,7 +176,7 @@ bunx wrangler r2 bucket create cosign-uploads
 bunx wrangler r2 bucket create cosign-uploads-dev
 ```
 
-`wrangler.jsonc` memuat nama binding yang dipakai kode: `DB` (D1),
+`wrangler.jsonc` memuat name binding yang dipakai kode: `DB` (D1),
 `UPLOADS` (R2), `ASSETS` (aset statis), dan `vars.CSRF_ORIGIN`.
 
 ### Migrasi skema
@@ -189,6 +189,20 @@ bun run d1:migration:build          # tulis ulang migrations/d1/0001_init.sql
 bun run d1:migrate:local            # apply ke D1 lokal (wrangler dev)
 bun run d1:migrate:remote           # apply ke D1 production
 ```
+
+> **Catatan rename pra-beta (Indonesian → English):** `0001_init.sql` sekarang
+> membuat tabel/kolom English (`works`, `work_parts`, `title`, `category`, …).
+> D1 yang dibuat **sebelum** rename tidak punya migrasi tambahan, jadi buat
+> ulang database-nya selagi belum ada data produksi:
+>
+> ```bash
+> bunx wrangler d1 delete cosign && bunx wrangler d1 create cosign   # salin database_id baru
+> bun run d1:migrate:remote
+> ```
+>
+> Untuk SQLite (`data/app.db`), rename ditangani otomatis oleh
+> `renameLegacySchema()` di `src/data/migrate.ts` saat boot — datanya pindah,
+> bukan hilang.
 
 ### Develop lokal
 
@@ -258,7 +272,7 @@ Rollback: `docker image tag cosign:previous cosign:latest && docker compose up -
 - [ ] `curl https://domain/health` → `{"ok":true,"driver":"sqlite"}`
 - [ ] Buka `/` (CSS tampil), `/studio/register`, daftar 1 akun, jadi admin via CLI
 - [ ] Login berhasil dan cookie `sid` muncul di browser
-- [ ] Upload 1 karya + 1 part berhasil (volume `cosign-uploads` terisi)
+- [ ] Upload 1 work + 1 part berhasil (volume `cosign-uploads` terisi)
 - [ ] Job backup harian jalan & hasil restore pernah dicoba
 - [ ] Hanya **satu** replica app (SQLite + rate limit in-memory)
 - [ ] Log dibatasi (`logging` di compose sudah `max-size: 10m`)

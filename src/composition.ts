@@ -1,19 +1,19 @@
-import { KaryaModel, type KaryaPart, type KaryaSlot } from "./models/karya.model";
+import { WorkModel, type WorkPart, type WorkSlot } from "./models/work.model";
 
-/** Latest part per category for one karya (media paths). */
-export function latestParts(parts: KaryaPart[]): Record<string, string> {
+/** Latest part per category for one work (media paths). */
+export function latestParts(parts: WorkPart[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const p of parts) {
-    if (!map[p.kategori]) map[p.kategori] = p.media_path;
+    if (!map[p.category]) map[p.category] = p.media_path;
   }
   return map;
 }
 
 /** Group parts by category (for the customizer / manage pages). */
-export function partsByCategory(parts: KaryaPart[]): Record<string, KaryaPart[]> {
-  const map: Record<string, KaryaPart[]> = {};
+export function partsByCategory(parts: WorkPart[]): Record<string, WorkPart[]> {
+  const map: Record<string, WorkPart[]> = {};
   for (const p of parts) {
-    (map[p.kategori] ??= []).push(p);
+    (map[p.category] ??= []).push(p);
   }
   return map;
 }
@@ -49,7 +49,7 @@ export function parseViewBox(viewBox: string | null | undefined): Canvas {
  *   left     = slotAnchor.x − partAnchor.x × width
  *   top      = slotAnchor.y − partAnchor.y × height
  */
-export function partLayout(part: KaryaPart, slot: KaryaSlot, canvas: Canvas): LayoutBox {
+export function partLayout(part: WorkPart, slot: WorkSlot, canvas: Canvas): LayoutBox {
   const aspect =
     part.natural_w && part.natural_h ? part.natural_h / part.natural_w : canvas.h / canvas.w;
   const widthPct = effectiveSize(part, slot) * 100;
@@ -68,7 +68,7 @@ export function partLayout(part: KaryaPart, slot: KaryaSlot, canvas: Canvas): La
  * Layer width as a fraction of the canvas width. The slot wins (one width for
  * every variant), then the part's own ratio, then full width.
  */
-export function effectiveSize(part: KaryaPart, slot: KaryaSlot): number {
+export function effectiveSize(part: WorkPart, slot: WorkSlot): number {
   // A variant may pin its own width ("this variant only"), otherwise the slot
   // width wins so that resizing a slot moves every variant together.
   if (part.size_override === 1) return clampRatio(part.width_ratio);
@@ -81,8 +81,8 @@ export function effectiveSize(part: KaryaPart, slot: KaryaSlot): number {
 
 /** One rendered layer: which part sits in which slot, and where. */
 export type Layer = {
-  slot: KaryaSlot;
-  part: KaryaPart;
+  slot: WorkSlot;
+  part: WorkPart;
   box: LayoutBox;
   isDefault: boolean;
   /** Effective layer width (fraction of canvas) — used by the canvas editor. */
@@ -90,23 +90,23 @@ export type Layer = {
 };
 
 /** Pick the part each slot shows: its default, else the newest variant. */
-export function defaultPartFor(parts: KaryaPart[]): KaryaPart | null {
+export function defaultPartFor(parts: WorkPart[]): WorkPart | null {
   if (parts.length === 0) return null;
   return parts.find((p) => p.is_default === 1) ?? parts[0]!;
 }
 
 /**
- * Build the layer stack for a karya: slots ordered by z-index, each with its
+ * Build the layer stack for a work: slots ordered by z-index, each with its
  * default part and computed box. Slots without parts are skipped.
  */
 export function layersFor(
-  parts: KaryaPart[],
-  slots: KaryaSlot[],
+  parts: WorkPart[],
+  slots: WorkSlot[],
   canvas: Canvas,
   /** Variant the creator is previewing — keeps a drag attached to it on reload. */
   previewPartId?: string | null
 ): Layer[] {
-  const bySlot = new Map<string, KaryaPart[]>();
+  const bySlot = new Map<string, WorkPart[]>();
   for (const p of parts) {
     if (!p.slot_id) continue;
     const list = bySlot.get(p.slot_id) ?? [];
@@ -136,10 +136,10 @@ export function layersFor(
 }
 
 /** Slot metadata + its variants, for the studio builder and public trays. */
-export type SlotGroup = { slot: KaryaSlot; parts: KaryaPart[]; defaultId: string | null };
+export type SlotGroup = { slot: WorkSlot; parts: WorkPart[]; defaultId: string | null };
 
-export function slotGroups(parts: KaryaPart[], slots: KaryaSlot[]): SlotGroup[] {
-  const bySlot = new Map<string, KaryaPart[]>();
+export function slotGroups(parts: WorkPart[], slots: WorkSlot[]): SlotGroup[] {
+  const bySlot = new Map<string, WorkPart[]>();
   for (const p of parts) {
     if (!p.slot_id) continue;
     const list = bySlot.get(p.slot_id) ?? [];
@@ -159,25 +159,25 @@ export function slotGroups(parts: KaryaPart[], slots: KaryaSlot[]): SlotGroup[] 
     });
 }
 
-/** Attach composition (latest parts + like count) to a list of karya rows. */
-export async function withComposition(items: unknown[], karya: KaryaModel) {
+/** Attach composition (latest parts + like count) to a list of work rows. */
+export async function withComposition(items: unknown[], work: WorkModel) {
   const rows = items as Array<Record<string, unknown>>;
-  // Batch queries for the whole list instead of 2 queries per karya (N+1).
+  // Batch queries for the whole list instead of 2 queries per work (N+1).
   const ids = rows.map((k) => String(k.id));
-  const [partsByKarya, likesByKarya, assetsByKarya, assetCounts] = await Promise.all([
-    karya.partsForMany(ids),
-    karya.likeCountsForMany(ids),
-    karya.firstAssetsForMany(ids),
-    karya.assetCountsForMany(ids),
+  const [partsByWork, likesByWork, assetsByWork, assetCounts] = await Promise.all([
+    work.partsForMany(ids),
+    work.likeCountsForMany(ids),
+    work.firstAssetsForMany(ids),
+    work.assetCountsForMany(ids),
   ]);
   return rows.map((k) => {
     const id = String(k.id);
-    const parts = partsByKarya[id] ?? [];
+    const parts = partsByWork[id] ?? [];
     return {
       ...k,
       parts: latestParts(parts),
-      like_count: likesByKarya[id] ?? 0,
-      asset: assetsByKarya[id] ?? null,
+      like_count: likesByWork[id] ?? 0,
+      asset: assetsByWork[id] ?? null,
       asset_count: assetCounts[id] ?? 0,
       // Vector works are one document: the card renders the composed SVG instead
       // of stacking three <img> with canvas rules (which mangled them).
@@ -193,13 +193,13 @@ export async function withComposition(items: unknown[], karya: KaryaModel) {
  * Default composition of a vector work, ready to inline in a card.
  * Returns null when the work has no SVG layers (falls back to the img stack).
  */
-export function buildVectorPreview(parts: KaryaPart[], viewBox: string): string | null {
+export function buildVectorPreview(parts: WorkPart[], viewBox: string): string | null {
   const layers = parts.filter((part) => part.svg_markup);
   if (layers.length === 0) return null;
   const seen = new Set<string>();
   const chosen: string[] = [];
   for (const part of layers) {
-    const slot = part.slot_id ?? part.kategori;
+    const slot = part.slot_id ?? part.category;
     if (seen.has(slot)) continue;
     seen.add(slot);
     chosen.push(part.svg_markup!);

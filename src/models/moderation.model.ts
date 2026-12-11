@@ -1,8 +1,8 @@
 import type { SqlDriver } from "../data/types";
 
 export type ModerationAction =
-  | "karya.takedown"
-  | "karya.restore"
+  | "work.takedown"
+  | "work.restore"
   | "user.suspend"
   | "user.reactivate"
   | "user.promote"
@@ -13,7 +13,7 @@ export type ModerationEntry = {
   admin_id: string;
   admin_username: string;
   action: ModerationAction;
-  target_type: "karya" | "user";
+  target_type: "work" | "user";
   target_id: string;
   reason: string | null;
   created_at: string;
@@ -27,7 +27,7 @@ export class ModerationModel {
   async log(data: {
     adminId: string;
     action: ModerationAction;
-    targetType: "karya" | "user";
+    targetType: "work" | "user";
     targetId: string;
     reason?: string | null;
   }): Promise<void> {
@@ -126,9 +126,9 @@ export class ModerationModel {
     return rows.map((r) => r.action);
   }
 
-  /** Entries for one target (shown on the karya/user detail pages). */
+  /** Entries for one target (shown on the work/user detail pages). */
   async forTarget(
-    targetType: "karya" | "user",
+    targetType: "work" | "user",
     targetId: string
   ): Promise<ModerationEntry[]> {
     return await this.db.all<ModerationEntry>(

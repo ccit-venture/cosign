@@ -24,9 +24,9 @@
             class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium <%= tab === "dashboard" ? "bg-white/10 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white" %>">
             <i class="bx bxs-dashboard text-lg <%= tab === "dashboard" ? "text-studio-gold" : "" %>"></i> Dashboard
           </a>
-          <a href="/studio/publications"
-            class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium <%= tab === "publications" ? "bg-white/10 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white" %>">
-            <i class="bx bx-collection text-lg <%= tab === "publications" ? "text-studio-gold" : "" %>"></i> Publications
+          <a href="/studio/works"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium <%= tab === "works" ? "bg-white/10 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white" %>">
+            <i class="bx bx-collection text-lg <%= tab === "works" ? "text-studio-gold" : "" %>"></i> Works
           </a>
           <a href="/studio/settings"
             class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium <%= tab === "settings" ? "bg-white/10 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white" %>">
@@ -50,7 +50,7 @@
               </div>
             </div>
             <div class="space-y-1 mb-3">
-              <a href="/profil/<%= it.user.username %>"
+              <a href="/profile/<%= it.user.username %>"
                 class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
                 <i class="bx bx-id-card"></i> Public profile
               </a>
@@ -88,8 +88,8 @@
           <a href="/studio" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "dashboard" ? "bg-white/10 font-medium" : "text-slate-200" %>">
             <i class="bx bxs-dashboard"></i> Dashboard
           </a>
-          <a href="/studio/publications" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "publications" ? "bg-white/10 font-medium" : "text-slate-200" %>">
-            <i class="bx bx-collection"></i> Publications
+          <a href="/studio/works" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "works" ? "bg-white/10 font-medium" : "text-slate-200" %>">
+            <i class="bx bx-collection"></i> Works
           </a>
           <a href="/studio/settings" class="px-3 py-1.5 rounded-lg whitespace-nowrap <%= tab === "settings" ? "bg-white/10 font-medium" : "text-slate-200" %>">
             <i class="bx bx-cog"></i> Settings

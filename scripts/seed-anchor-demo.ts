@@ -3,12 +3,12 @@ import { mkdirSync, writeFileSync } from "fs";
 import { deflateSync } from "node:zlib";
 import { BunSqliteDriver } from "../src/data/bun-sqlite";
 import { migrate } from "../src/data/migrate";
-import { KaryaModel } from "../src/models/karya.model";
+import { WorkModel } from "../src/models/work.model";
 
 /**
  * Anchor-composition demo seeder.
  *
- *   bun run seed:anchor <username>          → karya + slots + PNGs in demo-assets/
+ *   bun run seed:anchor <username>          → work + slots + PNGs in demo-assets/
  *   bun run seed:anchor <username> --fill   → also insert the variants directly
  *
  * The generated PNGs are real files you can upload through the studio UI, so
@@ -282,30 +282,30 @@ if (!user) {
   process.exit(1);
 }
 
-const karya = new KaryaModel(driver);
+const work = new WorkModel(driver);
 const existing = await driver.get<{ id: string }>(
-  "SELECT id FROM karya WHERE user_id = ? AND judul = ?",
+  "SELECT id FROM works WHERE user_id = ? AND title = ?",
   [user.id, "Makara Character"]
 );
 if (existing) {
-  console.log(`• Work already exists: /studio/karya/${existing.id}/slots`);
+  console.log(`• Work already exists: /studio/works/${existing.id}/slots`);
   process.exit(0);
 }
 
-const karyaId = await karya.create({
+const workId = await work.create({
   userId: user.id,
-  judul: "Makara Character",
-  deskripsi: "Demo seeded for the anchor/multipart spike — swap head, hair and legs.",
-  kategori: "illustration",
+  title: "Makara Character",
+  description: "Demo seeded for the anchor/multipart spike — swap head, hair and legs.",
+  category: "illustration",
 });
-await karya.setViewBox(karyaId, `0 0 ${CANVAS_W} ${CANVAS_H}`);
+await work.setViewBox(workId, `0 0 ${CANVAS_W} ${CANVAS_H}`);
 
 const slotIds = new Map<string, string>();
 for (const slot of SLOTS) {
   slotIds.set(
     slot.key,
-    await karya.addSlot({
-      karyaId,
+    await work.addSlot({
+      workId,
       slotKey: slot.key,
       label: slot.label,
       zIndex: slot.z,
@@ -329,12 +329,12 @@ for (const variant of VARIANTS) {
   const bitmap = variant.image();
   writeFileSync(stored, png);
   const slot = SLOTS.find((s) => s.key === variant.slot)!;
-  const alreadyDefault = (await karya.partsBySlot(slotIds.get(slot.key)!)).some(
+  const alreadyDefault = (await work.partsBySlot(slotIds.get(slot.key)!)).some(
     (p) => p.is_default === 1
   );
-  await karya.addPart({
-    karyaId,
-    kategori: slot.key,
+  await work.addPart({
+    workId,
+    category: slot.key,
     mediaPath: stored,
     mediaType: "image/png",
     slotId: slotIds.get(slot.key)!,
@@ -348,8 +348,8 @@ for (const variant of VARIANTS) {
 }
 
 console.log(`✔ Created "Makara Character" for @${user.username}`);
-console.log(`  slot builder : http://localhost:3000/studio/karya/${karyaId}/slots`);
-console.log(`  public page  : http://localhost:3000/karya/${karyaId}`);
+console.log(`  slot builder : http://localhost:3000/studio/works/${workId}/slots`);
+console.log(`  public page  : http://localhost:3000/works/${workId}`);
 console.log(`  PNGs to upload (${written.length}):`);
 for (const path of written) console.log(`    ${path}`);
 if (fill) console.log("  → variants inserted directly (--fill)");

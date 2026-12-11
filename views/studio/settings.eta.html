@@ -1,7 +1,7 @@
 <% layout("/layouts/studio") %>
 <% it.title = "Settings — CoSign Studio"; it.active = "settings"; %>
-<% const avatar = it.profil && it.profil.avatar_path ? "/uploads/" + it.profil.avatar_path.replace(/^uploads\//, "") : null; %>
-<% const publicPath = "/profil/" + it.profil.username; %>
+<% const avatar = it.profile && it.profile.avatar_path ? "/uploads/" + it.profile.avatar_path.replace(/^uploads\//, "") : null; %>
+<% const publicPath = "/profile/" + it.profile.username; %>
 
 <div>
   <div class="mb-6">
@@ -19,7 +19,7 @@
         <img src="<%= avatar %>" alt="Avatar" class="w-20 h-20 rounded-full object-cover border-2 border-studio-gold" />
       <% } else { %>
         <div class="w-20 h-20 rounded-full bg-studio-navy text-studio-gold border-2 border-studio-gold flex items-center justify-center text-2xl font-extrabold">
-          <%= it.profil.username.charAt(0).toUpperCase() %>
+          <%= it.profile.username.charAt(0).toUpperCase() %>
         </div>
       <% } %>
       <div class="space-y-2">
@@ -44,13 +44,13 @@
     <form method="post" action="/studio/settings" class="space-y-4">
       <div>
         <label class="block text-sm font-medium mb-1" for="username">Username</label>
-        <input id="username" value="<%= it.profil.username %>" disabled
+        <input id="username" value="<%= it.profile.username %>" disabled
           class="w-full border border-slate-200 bg-slate-50 text-slate-500 rounded-xl px-3 py-2" />
         <p class="text-xs text-slate-400 mt-1">Username cannot be changed.</p>
       </div>
       <div>
         <label for="full_name" class="block text-sm font-medium mb-1">Full name</label>
-        <input id="full_name" name="full_name" maxlength="80" value="<%= it.profil.full_name ?? '' %>"
+        <input id="full_name" name="full_name" maxlength="80" value="<%= it.profile.full_name ?? '' %>"
           placeholder="e.g. Hudya Ramadhana"
           class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold" />
       </div>
@@ -58,7 +58,7 @@
         <label for="bio" class="block text-sm font-medium mb-1">Bio</label>
         <textarea id="bio" name="bio" rows="4" maxlength="500"
           placeholder="Tell people about yourself and your work"
-          class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold"><%= it.profil.bio ?? '' %></textarea>
+          class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-studio-gold"><%= it.profile.bio ?? '' %></textarea>
       </div>
       <button type="submit" class="bg-studio-navy text-white px-4 py-2 rounded-xl text-sm font-semibold hover:bg-studio-navy-deep">
         <i class="bx bx-save"></i> Save changes
@@ -84,7 +84,7 @@
   <!-- Account -->
   <section class="bg-white border border-slate-200 rounded-2xl p-6">
     <h2 class="font-bold text-studio-navy mb-1 flex items-center gap-1.5"><i class="bx bx-user-circle text-xl text-studio-gold-deep"></i> Account</h2>
-    <p class="text-sm text-slate-500 mb-3">Signed in as <span class="font-semibold text-studio-navy">@<%= it.profil.username %></span>.</p>
+    <p class="text-sm text-slate-500 mb-3">Signed in as <span class="font-semibold text-studio-navy">@<%= it.profile.username %></span>.</p>
     <form method="post" action="/studio/logout">
       <button type="submit" class="inline-flex items-center gap-1.5 border border-rose-300 text-rose-600 px-4 py-2 rounded-xl text-sm font-semibold hover:bg-rose-50">
         <i class="bx bx-log-out"></i> Sign out

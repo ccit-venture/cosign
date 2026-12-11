@@ -10,7 +10,7 @@ Branch: `feat/svg-multipart` (dibuat dari `master` setelah PR #17 merge).
 | # | Keputusan | Catatan |
 |---|---|---|
 | 1 | **Hanya menerima SVG** (Illustrator / CorelDRAW) untuk part | Ibis Paint & SAI di luar scope v1 — dikomunikasikan di UI |
-| 2 | Kreator menentukan **karya tentang apa** (judul/deskripsi/kategori) lalu **daftar slot** yang dipakai | Slot tidak global, per karya |
+| 2 | Kreator menentukan **work tentang apa** (title/description/category) lalu **daftar slot** yang dipakai | Slot tidak global, per work |
 | 3 | Setiap slot punya **flag `swappable`** → hanya itu yang bisa diganti pengunjung | Permintaan inti: "part yang memang diizinkan untuk diganti" |
 | 4 | **Tanpa editor koordinat.** Semua part wajib punya `viewBox` identik | Kreator menyusun koordinat di Illustrator/Corel |
 | 5 | Yang diatur kreator di web hanya **urutan tumpukan (z-index)** | Cukup integer, bukan drag di kanvas |
@@ -24,31 +24,31 @@ Belum diputuskan: ganti warna (palet), jumlah slot minimal, batas varian, sikap 
 
 | Bagian | Isi sekarang | Dampak |
 |---|---|---|
-| `PART_KATEGORI` | `["head","body","background"]` di `src/controllers/karya.controller.ts` | Harus jadi dinamis per karya |
-| `karya_parts` | `id, karya_id, kategori, media_path, media_type, created_at` | Tambah `slot_id`, `view_box` |
-| `composition.ts` | `latestParts()` (part terbaru per `kategori`), `partsByCategory()` | Ganti ke "default part per slot" |
+| `PART_CATEGORY` | `["head","body","background"]` di `src/controllers/work.controller.ts` | Harus jadi dinamis per work |
+| `work_parts` | `id, work_id, category, media_path, media_type, created_at` | Tambah `slot_id`, `view_box` |
+| `composition.ts` | `latestParts()` (part terbaru per `category`), `partsByCategory()` | Ganti ke "default part per slot" |
 | Posisi layer | **hardcoded** di 6 view: `w-2/5` kepala, `w-3/5` badan, `object-cover` background | Diganti `inset-0 w-full h-full` + `z-index` |
-| Lokasi hardcode | `homepage/karya`, `homepage/index`, `partials/karya-card`, `studio/karya/show`, `studio/publications`, `admin/works/show` | Semua ikut berubah |
-| `customizer.js` | `layers` map 3 kategori + export canvas hardcode posisi | Digeneralisasi baca `data-*` |
+| Lokasi hardcode | `homepage/work`, `homepage/index`, `partials/work-card`, `studio/works/show`, `studio/works`, `admin/works/show` | Semua ikut berubah |
+| `customizer.js` | `layers` map 3 category + export canvas hardcode posisi | Digeneralisasi baca `data-*` |
 | Upload | 1 file per submit, 1 slot per submit, `saveImage()` (jpeg/png/gif/webp ≤20MB) | Tambah jalur SVG + multi-file |
-| Validasi | `PART_KATEGORI.includes(kategori)` | Ganti: slot harus milik karya itu |
-| Owner check | `isOwner(item, userId)` di semua route admin karya | **Pertahankan** |
+| Validasi | `PART_CATEGORY.includes(category)` | Ganti: slot harus milik work itu |
+| Owner check | `isOwner(item, userId)` di semua route admin work | **Pertahankan** |
 
 Data lokal saat ini (untuk konteks pengujian, bukan bagian kode):
 
 - 4 akun: 1 `superadmin`, 2 `admin`, 1 `member`
-- 3 karya: `Makara Adventure`, `Campus Poster Series`, `Welcome Asset` (semua 2D)
+- 3 work: `Makara Adventure`, `Campus Poster Series`, `Welcome Asset` (semua 2D)
 - 6 part: 2 `background`, 2 `body`, 2 `head` — semua PNG
 
 ---
 
 ## 3. Aturan produk v1
 
-1. Kreator membuat karya → menentukan **daftar slot** (nama + label).
+1. Kreator membuat work → menentukan **daftar slot** (name + label).
 2. Per slot: upload **beberapa varian SVG**, tandai satu sebagai **default**.
 3. Per slot: centang **Swappable** (boleh diganti pengunjung).
 4. Slot disusun urut (z-index) — determines tumpukan.
-5. Semua SVG dalam satu karya **wajib** `viewBox` sama dengan karya.
+5. Semua SVG dalam satu work **wajib** `viewBox` sama dengan work.
 6. Publik: tray hanya muncul untuk slot `swappable`; slot non-swappable selalu tampil dengan varian default.
 7. Export: **SVG** (gabungan) dan **PNG** (canvas).
 
@@ -70,14 +70,14 @@ Makara Character          viewBox: 0 0 400 500
 ### 4.1 Skema baru
 
 ```sql
--- Karya menyimpan kanvas acuan
-ALTER TABLE karya ADD COLUMN view_box TEXT;           -- "0 0 400 500"
-ALTER TABLE karya ADD COLUMN preview_path TEXT;       -- hasil komposit untuk kartu
+-- Work menyimpan kanvas acuan
+ALTER TABLE work ADD COLUMN view_box TEXT;           -- "0 0 400 500"
+ALTER TABLE work ADD COLUMN preview_path TEXT;       -- hasil komposit untuk kartu
 
--- Slot per karya (metadata ringan)
-CREATE TABLE karya_slots (
+-- Slot per work (metadata ringan)
+CREATE TABLE work_slots (
   id TEXT PRIMARY KEY,
-  karya_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
   slot_key TEXT NOT NULL,            -- 'head' | 'hair' | 'kepala' (bebas, slug)
   label TEXT NOT NULL,               -- 'Head', 'Hair', 'Kepala'
   z_index INTEGER NOT NULL DEFAULT 0,
@@ -85,27 +85,27 @@ CREATE TABLE karya_slots (
   default_part_id TEXT,              -- varian default (nullable → fallback terbaru)
   created_at TEXT DEFAULT (datetime('now'))
 );
-CREATE UNIQUE INDEX idx_slots_karya_key ON karya_slots(karya_id, slot_key);
-CREATE INDEX idx_slots_karya_z ON karya_slots(karya_id, z_index);
+CREATE UNIQUE INDEX idx_slots_work_key ON work_slots(work_id, slot_key);
+CREATE INDEX idx_slots_work_z ON work_slots(work_id, z_index);
 
--- Part sekarang menunjuk slot, bukan kategori bebas
-ALTER TABLE karya_parts ADD COLUMN slot_id TEXT;
-ALTER TABLE karya_parts ADD COLUMN view_box TEXT;
-ALTER TABLE karya_parts ADD COLUMN svg_path TEXT;     -- null untuk part PNG lama
+-- Part sekarang menunjuk slot, bukan category bebas
+ALTER TABLE work_parts ADD COLUMN slot_id TEXT;
+ALTER TABLE work_parts ADD COLUMN view_box TEXT;
+ALTER TABLE work_parts ADD COLUMN svg_path TEXT;     -- null untuk part PNG lama
 ```
 
-`karya_parts.kategori` **tidak dihapus** (dipakai untuk backfill & kompatibilitas), tapi setelah migrasi tidak lagi dibaca logika baru.
+`work_parts.category` **tidak dihapus** (dipakai untuk backfill & kompatibilitas), tapi setelah migrasi tidak lagi dibaca logika baru.
 
 ### 4.2 Backfill (idempoten, di `migrate()`)
 
-Untuk setiap karya yang sudah punya part dengan `kategori` lama:
+Untuk setiap work yang sudah punya part dengan `category` lama:
 
 ```
-slot_key  = kategori lama ('head' | 'body' | 'background')
+slot_key  = category lama ('head' | 'body' | 'background')
 label     = Head | Body | Background
 z_index   = 10 (body), 20 (background dipaksa 0), head 30
 swappable = 1
-default_part_id = part terbaru pada kategori itu (perilaku lama dipertahankan)
+default_part_id = part terbaru pada category itu (perilaku lama dipertahankan)
 view_box  = "0 0 1000 1250" (rasio default, hanya agar tidak null)
 ```
 
@@ -115,8 +115,8 @@ Semua dalam satu transaksi; aman dijalankan berulang karena hanya menyentuh bari
 
 | Fungsi | Sebelum | Sesudah |
 |---|---|---|
-| `latestParts(parts)` | terbaru per `kategori` | `defaultParts(parts, slots)` → `default_part_id`, fallback terbaru |
-| `partsByCategory` | `Record<kategori, Part[]>` | `partsBySlot` → `Record<slot_key, Part[]>` terurut |
+| `latestParts(parts)` | terbaru per `category` | `defaultParts(parts, slots)` → `default_part_id`, fallback terbaru |
+| `partsByCategory` | `Record<category, Part[]>` | `partsBySlot` → `Record<slot_key, Part[]>` terurut |
 | `withComposition` | tambah `parts: {head,body,background}` | tambah `slots: [{key,z,swappable,parts,default}], parts: {slot_key: path}` |
 
 Kartu grid cukup memakai `parts` (map) + `slots` untuk urutan.
@@ -173,14 +173,14 @@ Dijalankan saat upload; gagal → flash error spesifik (bukan "upload gagal").
 | Ekstensi `.svg` | "Only SVG files are accepted for parts." |
 | XML valid + root `<svg>` | "This file is not a valid SVG." |
 | `viewBox` ada | "SVG has no viewBox — export with artboard = viewBox." |
-| `viewBox` == karya `view_box` | "All parts must share the same viewBox (0 0 W H)." |
+| `viewBox` == work `view_box` | "All parts must share the same viewBox (0 0 W H)." |
 | Tidak ada `<image>` raster tertanam | "Flattened/embedded images are not allowed — export vectors only." |
 | Ukuran ≤ 2 MB | "SVG is too large (max 2MB)." |
 | Jumlah slot ≤ 12 | "A work can have at most 12 slots." |
 | Varian per slot ≤ 20 | "This slot is full (max 20 variants)." |
-| Nama slot unik per karya | "A slot with this name already exists." |
+| Name slot unik per work | "A slot with this name already exists." |
 
-Health check **ditolak** (bukan warning) — supaya tidak ada karya setengah jadi di publik. Kalau ternyata terlalu galak, gampang dilunakkan nanti.
+Health check **ditolak** (bukan warning) — supaya tidak ada work setengah jadi di publik. Kalau ternyata terlalu galak, gampang dilunakkan nanti.
 
 ---
 
@@ -192,33 +192,33 @@ Prefix tetap `/studio` (admin) dan `/` (publik). Tetap form POST + PRG, **tanpa 
 
 | Route | Fungsi |
 |---|---|
-| `POST /studio/karya/:id/slots` | tambah slot (label, swappable) |
-| `POST /studio/karya/:id/slots/:sid/edit` | ubah label / swappable |
-| `POST /studio/karya/:id/slots/:sid/delete` | hapus slot (+ part-nya, konfirmasi) |
-| `POST /studio/karya/:id/slots/reorder` | simpan urutan z-index (hidden input array) |
-| `POST /studio/karya/:id/slots/:sid/parts` | **upload multi-file** varian SVG |
-| `POST /studio/karya/:id/slots/:sid/parts/:pid/default` | tandai varian default |
-| `POST /studio/karya/:id/slots/:sid/parts/:pid/delete` | hapus varian |
-| `POST /studio/karya/:id/viewbox` | set `view_box` karya (sebelum upload part pertama) |
-| `GET /karya/:id?v=<slot>:<part>,…` | kombinasi dari URL (share) |
+| `POST /studio/works/:id/slots` | tambah slot (label, swappable) |
+| `POST /studio/works/:id/slots/:sid/edit` | ubah label / swappable |
+| `POST /studio/works/:id/slots/:sid/delete` | hapus slot (+ part-nya, konfirmasi) |
+| `POST /studio/works/:id/slots/reorder` | simpan urutan z-index (hidden input array) |
+| `POST /studio/works/:id/slots/:sid/parts` | **upload multi-file** varian SVG |
+| `POST /studio/works/:id/slots/:sid/parts/:pid/default` | tandai varian default |
+| `POST /studio/works/:id/slots/:sid/parts/:pid/delete` | hapus varian |
+| `POST /studio/works/:id/viewbox` | set `view_box` work (sebelum upload part pertama) |
+| `GET /works/:id?v=<slot>:<part>,…` | kombinasi dari URL (share) |
 
-Semua route admin: `requireAuth` + **`isOwner`** + validasi bahwa `sid`/`pid` milik karya tersebut.
+Semua route admin: `requireAuth` + **`isOwner`** + validasi bahwa `sid`/`pid` milik work tersebut.
 
 ### 7.2 File yang disentuh
 
 ```
 src/db.ts                          migrasi §4
-src/models/karya.model.ts          slot CRUD, parts per slot, defaultPart, reorder
+src/models/work.model.ts          slot CRUD, parts per slot, defaultPart, reorder
 src/models/…  (moderation)         takedown part? (lihat §12)
-src/controllers/karya.controller.ts  hapus PART_KATEGORI, route slot & upload SVG
+src/controllers/work.controller.ts  hapus PART_CATEGORY, route slot & upload SVG
 src/composition.ts                 defaultParts / partsBySlot / withComposition
 src/svg.ts  (baru)                 sanitizeSvg(), parseViewBox(), extractFills()
 src/thumbnail.ts (baru)            komposit default → preview_path (resvg)
 public/customizer.js               generik: baca slot dari DOM (data-*), export
-views/studio/karya/show.eta.html   UI slot + upload + reorder + default
-views/homepage/karya.eta.html      tray per slot swappable
-views/partials/karya-card.eta.html tumpuk per slot + preview
-views/homepage/index.eta.html, views/studio/publications.eta.html,
+views/studio/works/show.eta.html   UI slot + upload + reorder + default
+views/homepage/work.eta.html      tray per slot swappable
+views/partials/work-card.eta.html tumpuk per slot + preview
+views/homepage/index.eta.html, views/studio/works.eta.html,
 views/admin/works/show.eta.html    ikut skema baru
 package.json                       dependency resvg (jika disetujui)
 ```
@@ -227,7 +227,7 @@ package.json                       dependency resvg (jika disetujui)
 
 ## 8. UI
 
-### 8.1 Studio — kelola part (ganti halaman `studio/karya/show`)
+### 8.1 Studio — kelola part (ganti halaman `studio/works/show`)
 
 ```
 ┌─ Canvas ──────────────────┐  ┌─ Slots ─────────────────────────────┐
@@ -256,7 +256,7 @@ package.json                       dependency resvg (jika disetujui)
 
 Masalah: grid 20 kartu × 5 SVG = 100+ request dan layout berat.
 
-Solusi: saat publish (dan saat default berubah), server mengomposit → `karya.preview_path` (PNG/WebP). Alternatif teknis:
+Solusi: saat publish (dan saat default berubah), server mengomposit → `work.preview_path` (PNG/WebP). Alternatif teknis:
 
 | Opsi | Plus | Minus |
 |---|---|---|
@@ -272,17 +272,17 @@ Rekomendasi: `@resvg/resvg-js`. Fallback sementara jika ditolak: kartu merender 
 
 ### PR 1 — Fondasi SVG + slot (harus satu paket)
 - [ ] `src/svg.ts`: sanitasi allowlist + `parseViewBox()` + `extractFills()`
-- [ ] `src/db.ts`: tabel `karya_slots`, kolom baru, backfill idempoten
-- [ ] `karya.model.ts`: slot CRUD, part per slot, default part, reorder
-- [ ] `karya.controller.ts`: route slot + upload multi-SVG + validasi §6
+- [ ] `src/db.ts`: tabel `work_slots`, kolom baru, backfill idempoten
+- [ ] `work.model.ts`: slot CRUD, part per slot, default part, reorder
+- [ ] `work.controller.ts`: route slot + upload multi-SVG + validasi §6
 - [ ] `composition.ts`: `defaultParts` / `partsBySlot`
-- [ ] `studio/karya/show.eta.html`: UI slot
+- [ ] `studio/works/show.eta.html`: UI slot
 - [ ] `test/svg.test.ts` + `test/web.test.ts` (upload, owner guard, viewBox mismatch)
 - [ ] Sanitasi diuji dengan fixture jahat
 
 ### PR 2 — Customizer publik + export
 - [ ] View publik & kartu pakai slot/z-index (6 file)
-- [ ] `customizer.js` generik (data-*, tanpa hardcode 3 kategori)
+- [ ] `customizer.js` generik (data-*, tanpa hardcode 3 category)
 - [ ] Export SVG gabungan + PNG canvas
 - [ ] URL share kombinasi
 
@@ -292,7 +292,7 @@ Rekomendasi: `@resvg/resvg-js`. Fallback sementara jika ditolak: kartu merender 
 - [ ] Lazy loading + `width/height` untuk hindari layout shift
 
 ### PR 4 (opsional) — Palet warna ala Blush
-- [ ] `extractFills()` → daftar warna unik per karya
+- [ ] `extractFills()` → daftar warna unik per work
 - [ ] Color picker per warna; render ulang SVG
 - [ ] **Butuh inline SVG** → hanya setelah sanitasi terbukti (test menyeluruh)
 
@@ -303,12 +303,12 @@ Rekomendasi: `@resvg/resvg-js`. Fallback sementara jika ditolak: kartu merender 
 | Level | Kasus |
 |---|---|
 | Unit (`svg.test.ts`) | sanitasi 6 payload jahat, SVG valid utuh, `parseViewBox`, `extractFills` |
-| Unit (`karya.model.test.ts`) | slot CRUD, reorder mengubah tumpukan, default part, hapus slot menghapus part |
-| Web | upload multi-file → N varian; viewBox beda → ditolak; slot milik karya lain → 404/403; member lain upload → ditolak (owner check) |
-| Web | hapus karya → semua file slot terhapus; hapus slot → file terhapus |
+| Unit (`work.model.test.ts`) | slot CRUD, reorder mengubah tumpukan, default part, hapus slot menghapus part |
+| Web | upload multi-file → N varian; viewBox beda → ditolak; slot milik work lain → 404/403; member lain upload → ditolak (owner check) |
+| Web | hapus work → semua file slot terhapus; hapus slot → file terhapus |
 | Web | publik: slot non-swappable tidak punya tray; slot swappable bisa diganti; kartu memakai default |
 | Security | SVG `<script>` tidak tersimpan; `/uploads/*.svg` punya header nosniff + CSP |
-| Regresi | karya lama (PNG, 3 kategori) tetap tampil setelah migrasi |
+| Regresi | work lama (PNG, 3 category) tetap tampil setelah migrasi |
 
 ---
 
@@ -320,16 +320,16 @@ Rekomendasi: `@resvg/resvg-js`. Fallback sementara jika ditolak: kartu merender 
 | Ekspor Corel rusak (tanpa viewBox, ada `<image>`) | Upload gagal terus | Health check dengan pesan jelas + panduan ekspor |
 | Semua part beda `viewBox` | Komposisi berantakan | Ditolak sejak upload |
 | Preview hilang (resvg gagal) | Kartu kosong | Fallback render 3 layer |
-| Karya lama rusak setelah migrasi | Regresi | Backfill transaksional + test regresi |
+| Work lama rusak setelah migrasi | Regresi | Backfill transaksional + test regresi |
 | Kreator bingung alur baru | Adopsi rendah | Panduan "How to export from Illustrator" di studio |
-| Part bermasalah tapi karya lolos | Moderasi tidak presisi | Tambah `karya_parts.status` (takedown per part) — bisa di PR 2 |
+| Part bermasalah tapi work lolos | Moderasi tidak presisi | Tambah `work_parts.status` (takedown per part) — bisa di PR 2 |
 
 ---
 
 ## 13. Pertanyaan yang masih terbuka
 
 1. **Ganti warna** (extract `fill` → color picker): masuk PR 4 atau ditunda?
-2. **Minimal slot** per karya untuk boleh publish (mis. ≥ 2 slot swappable)?
+2. **Minimal slot** per work untuk boleh publish (mis. ≥ 2 slot swappable)?
 3. **Batas varian** per slot: 10 atau 20?
 4. Jika health check gagal, **tolak** (rekomendasi) atau **terima dengan peringatan**?
 5. Moderasi **per part** perlu sekarang atau nanti?
@@ -350,9 +350,9 @@ bun run seed:svg-demo "<username>"
 
 `scripts/seed-svg-demo.ts` akan:
 1. Mencari user berdasarkan username (harus sudah register)
-2. Membuat karya **"Makara Character"** dengan `view_box = "0 0 400 500"`
+2. Membuat work **"Makara Character"** dengan `view_box = "0 0 400 500"`
 3. Membuat 5 slot sesuai §3
-4. Menulis 10 file SVG contoh ke `uploads/` lalu mengisi `karya_parts`
+4. Menulis 10 file SVG contoh ke `uploads/` lalu mengisi `work_parts`
 5. Mengomposit `preview_path`
 
 ### 14.2 Isi seed (bisa dicoba manual juga)
@@ -437,9 +437,9 @@ Semua contoh memakai kanvas yang sama: `viewBox="0 0 400 500"`.
 1. `bun run dev` + `bun run dev:css`
 2. Login sebagai user pemilik seed (register dulu bila belum ada)
 3. Jalankan `bun run seed:svg-demo <username>`
-4. Buka `/studio/publications` → **Makara Character**
+4. Buka `/studio/works` → **Makara Character**
    - cek daftar slot, urutan, tanda ★ default, badge 🔒 pada `Body`
-5. Buka `/karya/<id>` (publik):
+5. Buka `/works/<id>` (publik):
    - tray hanya muncul untuk Background, Legs, Head, Hair
    - `Body` tidak bisa diganti (sesuai `swappable = 0`)
    - coba **Download SVG** dan **Download PNG**
@@ -452,9 +452,9 @@ Semua contoh memakai kanvas yang sama: `viewBox="0 0 400 500"`.
 | Upload SVG `viewBox="0 0 100 100"` ke Makara | Ditolak: "All parts must share the same viewBox" |
 | Upload PNG ke slot | Ditolak: "Only SVG files are accepted" |
 | Upload SVG berisi `<script>` | Ditolak; tidak tersimpan di `uploads/` |
-| User lain upload ke karya ini | Ditolak (owner check) |
+| User lain upload ke work ini | Ditolak (owner check) |
 | Hapus slot `head` | Konfirmasi, lalu 3 varian + filenya hilang |
-| Hapus karya | Semua file SVG ikut terhapus |
+| Hapus work | Semua file SVG ikut terhapus |
 
 ---
 
