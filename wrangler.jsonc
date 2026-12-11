@@ -4,6 +4,11 @@
   "main": "src/worker.ts",
   "compatibility_date": "2025-01-01",
 
+  // Akun yang punya resource di bawah. Wajib ada: kredensial wrangler di mesin
+  // ini punya akses ke lebih dari satu akun, dan tanpa ini wrangler menolak
+  // jalan non-interaktif ("More than one account available").
+  "account_id": "ee097ef2dd9abdd294e9cf8ad54cf80b",
+
   // Aset statis `public/` (style.css, JS, placeholders) dilayani langsung oleh
   // Cloudflare — request yang tidak cocok dengan file statis masuk ke worker.
   "assets": {
@@ -11,29 +16,29 @@
     "binding": "ASSETS"
   },
 
-  // D1 = database. Buat dulu: `bunx wrangler d1 create cosign`,
-  // lalu ganti database_id di bawah dengan id dari output perintah itu.
+  // D1 = database (dibuat 2026-12-11, kosong; skema diisi lewat
+  // `bun run d1:migrate:remote` dari migrations/d1).
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cosign",
-      "database_id": "GANTI_DENGAN_DATABASE_ID_D1",
+      "database_name": "cosign-db",
+      "database_id": "8b6050b5-5967-42f1-88dc-4fd0d57dd615",
       "migrations_dir": "migrations/d1"
     }
   ],
 
   // R2 = media hasil upload (gambar part, avatar, SVG, asset 3D).
-  // Buat dulu: `bunx wrangler r2 bucket create cosign-uploads`.
   "r2_buckets": [
     {
       "binding": "UPLOADS",
-      "bucket_name": "cosign-uploads"
+      "bucket_name": "cosign"
     }
   ],
 
   "vars": {
-    // HARUS sama dengan origin publik; tanpa ini semua form POST dibalas 403.
-    "CSRF_ORIGIN": "https://cosign.example.com"
+    // HARUS sama dengan origin publik (termasuk https); tanpa ini semua form
+    // POST dibalas 403. Ganti dengan domain final sebelum deploy.
+    "CSRF_ORIGIN": "https://cosign.pub5.workers.dev"
   },
 
   "observability": {
