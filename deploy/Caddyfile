@@ -1,0 +1,29 @@
+# Reverse proxy CoSign (dipakai service `caddy` di docker-compose.yml,
+# profile "tls"). Ganti SITE_ADDRESS lewat .env, mis. cosign.example.com.
+#
+# Caddy mengurus sertifikat Let's Encrypt otomatis (butuh port 80 & 443
+# terbuka dan DNS domain sudah mengarah ke server ini).
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Batas body request. Aplikasi membatasi per-jenis upload
+	# (gambar 20MB, SVG 2MB, asset 3D 50MB ×5) — ini hanya pagar terluar.
+	request_body {
+		max_size 128MB
+	}
+
+	reverse_proxy app:3000 {
+		health_uri /health
+		health_interval 30s
+	}
+
+	header {
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,28 @@
+# Konteks build: hanya yang dibutuhkan image.
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+node_modules
+test
+docs
+demo-assets
+
+# Data runtime & rahasia — TIDAK boleh masuk image.
+.env
+.env.*
+!.env.example
+data
+uploads
+*.db
+*.db-shm
+*.db-wal
+
+# Hasil build (dibangun di stage `css`, bukan disalin dari host).
+public/style.css
+
+# Berkas OS / log lokal
+.DS_Store
+*.log

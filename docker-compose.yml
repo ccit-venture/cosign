@@ -1,0 +1,79 @@
+# CoSign — deploy satu host dengan Docker Compose.
+#
+#   cp deploy/env.production.example .env      # isi APP_URL & CSRF_ORIGIN
+#   docker compose up -d --build
+#   docker compose exec app bun run admin:grant <username>
+#
+# Panduan lengkap: docs/DEPLOY.md
+
+name: cosign
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cosign:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_FILE: /app/data/app.db
+      # Wajib diisi — kalau kosong compose berhenti dengan pesan jelas.
+      # Tanpa nilai yang benar, semua form POST kena 403 dari CSRF.
+      APP_URL: ${APP_URL:?set APP_URL di .env, mis. https://cosign.example.com}
+      CSRF_ORIGIN: ${CSRF_ORIGIN:?set CSRF_ORIGIN di .env, mis. https://cosign.example.com}
+      DB_DRIVER: sqlite
+    volumes:
+      - cosign-data:/app/data        # SQLite (WAL) — wajib persisten
+      - cosign-uploads:/app/uploads  # file upload — path ini hardcoded di app
+    ports:
+      # Pakai 127.0.0.1 bila ada reverse proxy di host (lihat profile "tls").
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:3000/health'); process.exit(r.ok ? 0 : 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Reverse proxy + TLS otomatis. Opsional:
+  #   docker compose --profile tls up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # Default hanya untuk aman: profile "tls" butuh domain publik di sini.
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  cosign-data:
+  cosign-uploads:
+  caddy-data:
+  caddy-config:

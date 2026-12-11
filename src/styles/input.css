@@ -1,4 +1,7 @@
-@import "tailwindcss";
+/* Sumber class diambil eksplisit (source(none)) supaya hasil build identik di
+   lokal dan di image Docker: auto-detect Tailwind ikut memindai folder yang
+   tidak ada di dalam image (test/, docs/), sehingga CSS-nya beda ukuran. */
+@import "tailwindcss" source(none);
 
 @source "../../views/**/*.eta.html";
 @source "../../public/**/*.js";

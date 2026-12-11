@@ -51,6 +51,7 @@ bun run dev:css           # terminal kedua: watch Tailwind
 | `bun run start` | jalankan server tanpa hot reload |
 | `bun test` | semua unit test (SQLite in-memory) |
 | `bun run typecheck` | `tsc --noEmit` |
+| `bun run db:backup [tujuan]` | snapshot SQLite (aman saat server hidup) |
 | `bun run admin:grant <username>` | jadikan `admin` |
 | `bun run superadmin:grant <username>` | jadikan `superadmin` |
 | `bun run admin:revoke <username>` | kembalikan ke `member` |
@@ -143,6 +144,33 @@ filter), panel admin, layer builder/anchor, sanitasi SVG, dan client JS
 
 CI (`.github/workflows/ci.yml`) menjalankan `bun install`, `bun run typecheck`,
 `bun test`, dan `bun run build:css` di setiap push/PR ke `master`.
+
+## Deploy
+
+Jalur yang **siap**: Docker Compose dengan SQLite + volume persisten.
+
+```bash
+cp deploy/env.production.example .env     # isi APP_URL & CSRF_ORIGIN
+
+docker compose up -d --build
+
+docker compose exec app bun run admin:grant <username>
+```
+
+Panduan lengkap (volume, backup/restore, TLS Caddy, systemd, rollback,
+troubleshooting) ada di **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
+> **Cloudflare Workers + D1 belum didukung.** Data layer masih memakai
+> `bun:sqlite` yang sinkron (D1 async), upload menulis ke disk (Workers tidak
+> punya filesystem), dan password memakai argon2 (tidak tersedia di Workers).
+> Rincian blocker + urutan refactor: [docs/DEPLOY.md §6](docs/DEPLOY.md#6-cloudflare-workers--d1-belum-didukung).
+
+### Catatan produksi
+
+- `CSRF_ORIGIN` wajib sama dengan origin publik — kalau tidak, semua form POST 403.
+- `public/style.css` di-gitignore → pipeline deploy **wajib** jalankan `bun run build:css`.
+- `data/` dan `uploads/` harus persisten; `uploads/` hardcoded relatif ke CWD.
+- Jalankan hanya **satu** instance (SQLite + rate limiter in-memory).
 
 ## Kontribusi
 
