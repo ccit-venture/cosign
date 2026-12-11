@@ -234,9 +234,13 @@ bun run typecheck && bun run test
 bun run d1:migration:build          # regenerasi dari src/data/schema.ts
 bun run d1:migrate:remote
 
-# 3. Build & deploy (CSS + template + wrangler deploy)
+# 3. Build & deploy (CSS + template + preflight + wrangler deploy)
 bun run worker:deploy
 ```
+
+`bun run deploy:check` (dipanggil otomatis oleh `worker:deploy`) menolak deploy
+kalau `wrangler.jsonc` masih memuat placeholder `database_id` / `CSRF_ORIGIN`,
+supaya tidak pernah ter-deploy Worker yang D1-nya tidak terhubung.
 
 Variabel yang dibaca Worker (`wrangler.jsonc` → `vars`, atau `wrangler secret`):
 

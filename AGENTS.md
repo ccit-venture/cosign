@@ -35,9 +35,13 @@ Repositori ini publik (open source) di `ccit-venture/cosign`. Perhatikan:
 - **Kode Etik** di `CODE_OF_CONDUCT.md` (Contributor Covenant v2.1 — Bahasa
   Indonesia). Kontak penegakan: mhudyaramadhana@gmail.com (Hudya).
 - **Keamanan**: laporkan via SECURITY.md (jangan buka issue publik).
-- **CI (`.github/workflows/ci.yml`)**: `bun install` + `bun test` +
-  `bun run build:css` di setiap push/PR ke `master`. Pastikan semua hijau
-  sebelum merge.
+- **CI (`.github/workflows/ci.yml`)**: `bun install` + `bun run typecheck` +
+  `bun run test` + `bun run build:css` di setiap push/PR ke `master`. Pastikan
+  semua hijau sebelum merge. **Selalu `bun run test`, bukan `bun test`** —
+  skrip itu membangun `src/views.generated.ts` (di-gitignore) lebih dulu.
+- **Deploy**: `bun run worker:deploy` (CSS + template + `deploy:check` +
+  `wrangler deploy`). `deploy:check` menolak placeholder `database_id` /
+  `CSRF_ORIGIN` di `wrangler.jsonc`.
 
 ## Struktur Penting
 
