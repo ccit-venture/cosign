@@ -33,42 +33,57 @@
   </div>
 
   <div class="grid md:grid-cols-[1fr_320px] gap-6">
-    <!-- Composition preview -->
-    <div id="compose" class="relative w-full aspect-[3/4] bg-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md mx-auto">
-      <img data-layer="background" src="<%= it.karya.parts.background ? '/uploads/' + it.karya.parts.background.replace(/^uploads\//, '') : '' %>" alt=""
-        class="absolute inset-0 w-full h-full object-cover <%= it.karya.parts.background ? '' : 'hidden' %>" />
-      <img data-layer="body" src="<%= it.karya.parts.body ? '/uploads/' + it.karya.parts.body.replace(/^uploads\//, '') : '' %>" alt=""
-        class="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/5 object-contain <%= it.karya.parts.body ? '' : 'hidden' %>" />
-      <img data-layer="head" src="<%= it.karya.parts.head ? '/uploads/' + it.karya.parts.head.replace(/^uploads\//, '') : '' %>" alt=""
-        class="absolute top-4 left-1/2 -translate-x-1/2 w-2/5 object-contain <%= it.karya.parts.head ? '' : 'hidden' %>" />
-      <% if (!it.karya.parts.head && !it.karya.parts.body && !it.karya.parts.background) { %>
-        <p class="absolute inset-0 flex items-center justify-center text-sm text-slate-400">No parts yet</p>
+    <!-- Composition preview: every layer is placed by its slot's anchor -->
+    <div id="compose" data-canvas-w="<%= it.canvas.w %>" data-canvas-h="<%= it.canvas.h %>"
+      class="relative w-full bg-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md mx-auto"
+      style="aspect-ratio: <%= it.canvas.w %> / <%= it.canvas.h %>">
+      <% it.layers.forEach(function (l) { %>
+        <img data-layer="<%= l.slot.slot_key %>" data-slot="<%= l.slot.slot_key %>"
+          src="/uploads/<%= l.part.media_path.replace(/^uploads\//, '') %>"
+          alt="<%= l.slot.label %>"
+          class="absolute object-contain"
+          style="left: <%= l.box.left %>; top: <%= l.box.top %>; width: <%= l.box.width %>; height: <%= l.box.height %>; z-index: <%= l.slot.z_index %>;" />
+      <% }) %>
+      <% if (it.layers.length === 0) { %>
+        <%~ include("/partials/placeholder", { seed: String(it.karya.user_id || it.karya.id), label: "No thumbnail" }) %>
       <% } %>
     </div>
 
-    <!-- Part pickers -->
+    <!-- Part pickers: one section per slot, grouped by the slot list -->
     <div class="space-y-5">
-      <% const labels = { head: "Head", body: "Body", background: "Background" }; %>
-      <% it.kategoriList.forEach(function (kat) { %>
+      <% if (it.tray.length === 0) { %>
+        <p class="text-sm text-slate-400">No slots yet.</p>
+      <% } %>
+      <% it.tray.forEach(function (g) { %>
         <section class="bg-white border border-slate-200 rounded-xl p-4">
           <div class="flex items-center justify-between mb-2">
-            <h2 class="font-semibold text-sm"><%= labels[kat] %></h2>
+            <h2 class="font-semibold text-sm flex items-center gap-1">
+              <%= g.slot.label %>
+              <% if (!g.slot.swappable) { %>
+                <span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded-full">locked</span>
+              <% } %>
+            </h2>
             <label class="flex items-center gap-1 text-xs text-slate-500">
-              <input type="checkbox" class="layer-toggle" data-kategori="<%= kat %>"
-                <%= (it.karya.parts[kat] || it.byCategory[kat] && it.byCategory[kat].length > 0) ? 'checked' : 'disabled' %> />
+              <input type="checkbox" class="layer-toggle" data-kategori="<%= g.slot.slot_key %>" data-slot="<%= g.slot.slot_key %>"
+                <%= g.parts.length > 0 ? 'checked' : 'disabled' %> />
               Show
             </label>
           </div>
-          <% const parts = it.byCategory[kat] || []; %>
-          <% if (parts.length === 0) { %>
+          <% if (g.parts.length === 0) { %>
             <p class="text-xs text-slate-400">No parts yet.</p>
+          <% } else if (!g.slot.swappable) { %>
+            <p class="text-xs text-slate-400">Fixed by the creator — visitors cannot swap this layer.</p>
           <% } else { %>
             <div class="grid grid-cols-4 gap-2">
-              <% parts.forEach(function (p, i) { %>
-                <button type="button" class="part-thumb <%= i === 0 ? 'ring-2 ring-indigo-500' : '' %>"
-                  data-kategori="<%= kat %>" data-src="/uploads/<%= p.media_path.replace(/^uploads\//, '') %>">
+              <% g.parts.forEach(function (p) { %>
+                <button type="button" class="part-thumb <%= p.id === g.defaultId ? 'ring-2 ring-indigo-500' : '' %>"
+                  data-kategori="<%= g.slot.slot_key %>" data-slot="<%= g.slot.slot_key %>"
+                  data-part-id="<%= p.id %>"
+                  data-left="<%= p.box.left %>" data-top="<%= p.box.top %>"
+                  data-width="<%= p.box.width %>" data-height="<%= p.box.height %>"
+                  data-src="/uploads/<%= p.media_path.replace(/^uploads\//, '') %>">
                   <img src="/uploads/<%= p.media_path.replace(/^uploads\//, '') %>" alt=""
-                    class="w-full aspect-[3/4] object-cover rounded-lg border border-slate-200" />
+                    class="w-full aspect-square object-contain bg-slate-50 rounded-lg border border-slate-200" />
                 </button>
               <% }) %>
             </div>
@@ -117,7 +132,7 @@
             </div>
             <% if (it.user && (it.user.id === cm.user_id || it.user.id === it.karya.user_id)) { %>
               <form method="post" action="/karya/<%= it.karya.id %>/comments/<%= cm.id %>/delete"
-                onsubmit="return confirm('Delete this comment?')" class="shrink-0">
+                data-confirm="Delete this comment?" class="shrink-0">
                 <button type="submit" class="text-xs text-red-600 hover:underline">Delete</button>
               </form>
             <% } %>
@@ -129,3 +144,4 @@
 </div>
 
 <script src="/customizer.js"></script>
+<% if (it.vector) { %><script src="/vector-customizer.js"></script><% } %>

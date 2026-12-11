@@ -12,16 +12,21 @@
     "typecheck": "tsc --noEmit",
     "admin:grant": "bun run scripts/grant-admin.ts grant",
     "admin:revoke": "bun run scripts/grant-admin.ts revoke",
-    "superadmin:grant": "bun run scripts/grant-admin.ts superadmin"
+    "superadmin:grant": "bun run scripts/grant-admin.ts superadmin",
+    "seed:anchor": "bun run scripts/seed-anchor-demo.ts",
+    "vendor:htmx": "cp node_modules/htmx.org/dist/htmx.min.js public/vendor/htmx.min.js",
+    "seed:vector": "bun run scripts/seed-vector-demo.ts"
   },
   "dependencies": {
     "bun": "^1.4.4",
     "eta": "^4.6.0",
-    "hono": "^4"
+    "hono": "^4",
+    "htmx.org": "^2.0.11"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4",
     "@types/bun": "latest",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "^4",
     "typescript": "^7.0.2"
   }

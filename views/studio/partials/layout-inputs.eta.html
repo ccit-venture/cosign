@@ -1,0 +1,26 @@
+<% /* Hidden state fields for the canvas editor.
+      Data: it.slot = KaryaSlot, it.parts = KaryaPart[], it.partsOnly = bool,
+            it.oob = optional hx-swap-oob value (append into #layout-form),
+            it.insert = true when rendered inline on the page (no wrapper).
+      Each group carries an id so a delete can remove exactly its fields
+      (`hx-swap-oob="delete"`). */ %>
+<% const slot = it.slot; const parts = it.parts || []; %>
+<div <%~ it.oob ? `hx-swap-oob="${it.oob}"` : "" %>>
+  <% if (!it.partsOnly) { %>
+    <span id="slot-inputs-<%= slot.id %>">
+      <input type="hidden" name="slot_<%= slot.id %>_x" value="<%= slot.anchor_x %>" />
+      <input type="hidden" name="slot_<%= slot.id %>_y" value="<%= slot.anchor_y %>" />
+      <input type="hidden" name="slot_<%= slot.id %>_size"
+        value="<%= slot.size_ratio === null ? '' : slot.size_ratio %>" />
+    </span>
+  <% } %>
+  <% parts.forEach(function (p) { %>
+    <span id="part-inputs-<%= p.id %>">
+      <input type="hidden" name="part_<%= p.id %>_ax" value="<%= p.anchor_x %>" />
+      <input type="hidden" name="part_<%= p.id %>_ay" value="<%= p.anchor_y %>" />
+      <input type="hidden" name="part_<%= p.id %>_size"
+        value="<%= p.width_ratio === null ? '' : p.width_ratio %>" />
+      <input type="hidden" name="part_<%= p.id %>_override" value="<%= p.size_override ? 1 : 0 %>" />
+    </span>
+  <% }) %>
+</div>

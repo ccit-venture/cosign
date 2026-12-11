@@ -64,7 +64,8 @@ cosign/
 │   │   ├── user.model.ts       #   users: register, verifyPassword, profil/avatar
 │   │   ├── session.model.ts    #   sessions: create/find/delete session cookie
 │   │   ├── karya.model.ts      #   karya + karya_parts + likes
-│   │   └── comment.model.ts    #   comments: komentar per karya
+│   │   ├── comment.model.ts    #   comments: komentar per karya
+│   │   └── follow.model.ts     #   follows: graph follow + query feed personal
 │   ├── controllers/            # CONTROLLER — form POST → model → view/redirect
 │   │   ├── auth.controller.ts  #   /studio/login, /studio/register, /studio/logout
 │   │   ├── settings.controller.ts # /studio/settings — profil, bio, avatar, akun
@@ -112,6 +113,8 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | POST | `/karya/:id/comments` | tambah komentar | ✓ |
 | POST | `/karya/:id/comments/:cid/delete` | hapus komentar (penulis / pemilik karya) | ✓ |
 | GET | `/profil/:username` | `homepage/profil` — profil publik | - |
+| POST | `/profil/:username/follow` | toggle follow (tidak bisa follow diri sendiri) | ✓ |
+| GET | `/feed` | `homepage/feed` — feed personal (karya dari user yang di-follow) | ✓ |
 | GET | `/studio/login` | `studio/auth/login` | guest |
 | POST | `/studio/login` | login → `/studio` | guest |
 | GET | `/studio/register` | `studio/auth/register` | guest |
@@ -126,7 +129,16 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | GET | `/studio/karya` | 301 → `/studio/publications` (path lama) | — |
 | GET | `/studio/publications` | `studio/publications` — semua karya + form buat | ✓ |
 | POST | `/studio/publications` | buat karya (judul, deskripsi, kategori, tipe) | ✓ |
+| GET | `/studio/publications/new` | `studio/karya/new` — form buat karya (halaman sendiri) | ✓ |
+| GET | `/studio/publications/vector-guide` | `studio/vector-guide` — standar ekspor layer SVG | ✓ |
+| GET | `/studio/publications/vector-guide/pack.zip` | sampel 13 file SVG (unduhan) | ✓ |
 | GET | `/studio/karya/:id` | `studio/karya/show` — kelola parts (2D) | ✓ (owner) |
+| GET | `/studio/karya/:id/slots` | `studio/karya/slots` — layer builder (drag & drop) | ✓ (owner) |
+| POST | `/studio/karya/:id/mode` | pindah mode `canvas` ⇄ `vector` | ✓ (owner) |
+| POST | `/studio/karya/:id/layers/svg` | upload SVG (satu file = satu layer/varian) | ✓ (owner) |
+| POST | `/studio/karya/:id/layers/drop` | drop gambar → satu file jadi satu layer | ✓ (owner) |
+| POST | `/studio/karya/:id/layout` | simpan posisi/ukuran layer (HTMX: 204 + toast) | ✓ (owner) |
+| POST | `/studio/karya/:id/slots/reorder` | urutan tumpukan layer | ✓ (owner) |
 | POST | `/studio/karya/:id/parts` | upload part gambar (head/body/background) | ✓ (owner) |
 | POST | `/studio/karya/:id/parts/:pid/delete` | hapus part | ✓ (owner) |
 | GET | `/studio/karya/:id/3d` | `studio/karya/show3d` — kelola asset 3D | ✓ (owner) |
@@ -145,6 +157,23 @@ Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
 | POST | `/admin/users/:id/role` | ubah role member ⇄ admin | ✓ (admin) |
 | GET | `/admin/log` | `admin/log` — audit trail aksi admin | ✓ (admin) |
 
+Panduan ekspor layer SVG untuk tim desain ada di `/studio/publications/vector-guide`
+(6 aturan: satu artboard, gambar di posisi final, satu file per layer, nama
+`layer.varian.svg`, prefix angka = urutan tumpukan, upload sekaligus).
+**Sampel 13 file bisa diunduh langsung dari halaman itu** (tombol "Download the
+sample pack") — tim desain tidak perlu terminal. Perintah CLI untuk maintainer
+ada di bagian [Maintainer (CLI)](#maintainer-cli).
+
+Karya punya dua **mode render**: `canvas` (part PNG dengan anchor — drag &
+resize di builder) dan `vector` (satu file SVG per layer, digabung jadi satu
+dokumen SVG; ganti varian = flip `<g display>` tanpa request, bisa diunduh
+sebagai SVG). Standar vector: satu artboard, satu file per layer, nama file =
+nama layer, akhiran angka = varian (`head.svg`, `head-2.svg`).
+
+Aksi kecil di builder memakai HTMX (respons **fragmen HTML**, bukan JSON), dan
+menyimpan posisi memakai `204 No Content` + toast. Tanpa JavaScript semua form
+tetap bekerja (302 + redirect).
+
 Semua mutasi via form POST (PRG). Karya punya `tipe` **2d** (part gambar) atau
 **3d** (asset 3D). Upload gambar (part & avatar) divalidasi: hanya
 `image/jpeg|png|gif|webp`, maksimal **20MB**. Upload asset 3D divalidasi lewat
@@ -152,7 +181,8 @@ ekstensi `glb|gltf|obj|fbx|stl|usdz`, maksimal **50MB**. Semua file disimpan seb
 `uploads/<uuid>.<ext>`. Kategori part: `head`, `body`, `background`.
 Kategori karya: `design`, `illustration`, `photography`, `motion`, `other`.
 Komentar maks 1000 karakter; hanya penulis komentar atau pemilik karya yang
-bisa menghapusnya.
+bisa menghapusnya. Follow antar user lewat tombol di halaman profil (form POST);
+`/feed` hanya menampilkan karya terbaru dari kreator yang di-follow.
 
 ---
 
@@ -170,10 +200,33 @@ tidak menyentuh `data/app.db`. Cakupan saat ini:
 | `test/session.model.test.ts` | create/find/delete session |
 | `test/user.model.test.ts` | register, verifyPassword, tanpa bocor hash |
 | `test/karya.model.test.ts` | CRUD karya, parts (add/list/find/delete), toggleLike, likeCount |
+| `test/follow.model.test.ts` | toggle follow, follower/following count, feed personal |
 | `test/web.test.ts` | render view, auth flow, buat karya, upload parts (valid/invalid), owner guard, customizer, like, profil, edit profil/avatar, komentar, filter kategori, cleanup file |
 
 CI otomatis menjalankan `bun test` + `bun run build:css` di setiap push/PR ke
 `master`.
+
+---
+
+## Maintainer (CLI)
+
+Perintah di bawah **tidak dibutuhkan tim desain** — mereka mengunduh sampel
+lewat tombol di `/studio/publications/vector-guide`. Bagian ini untuk
+maintainer yang mengerjakan repo secara lokal.
+
+```bash
+bun run seed:vector                     # tulis 13 file sampel ke demo-assets/vector/
+bun run seed:vector <username> --fill   # sekaligus buat karya "Vector Sample" untuk <username>
+bun run seed:anchor <username>          # padanan raster (canvas) dari sampel yang sama
+```
+
+Sumber tunggal sampel adalah `src/vector-sample-pack.ts`. Baik seeder maupun
+tombol unduh (`/studio/publications/vector-guide/pack.zip`, dibuat oleh
+`src/zip.ts`) membaca dari file itu, jadi keduanya tidak mungkin berbeda isi.
+Menambah varian sampel = cukup edit satu file tersebut.
+
+`demo-assets/` **tidak di-commit** (ada di `.gitignore`) — isinya berkas
+referensi, bukan konten produksi.
 
 ---
 

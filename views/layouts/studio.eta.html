@@ -40,7 +40,7 @@
                 <img src="/uploads/<%= it.user.avatar_path.replace(/^uploads\//, '') %>" alt=""
                   class="w-10 h-10 rounded-full object-cover border-2 border-studio-gold" />
               <% } else { %>
-                <div class="w-10 h-10 rounded-full bg-studio-navy-soft border-2 border-studio-gold flex items-center justify-center font-bold text-studio-gold">
+                <div class="w-10 h-10 rounded-full bg-studio-navy-soft border-2 border-studio-gold flex items-center justify-center text-sm font-bold text-studio-gold">
                   <%= it.user.username.charAt(0).toUpperCase() %>
                 </div>
               <% } %>
@@ -116,5 +116,11 @@
         <footer class="text-center text-xs text-slate-400 py-6">CoSign Studio · Venture Studio CCIT-FTUI</footer>
       </div>
     </div>
+    <%~ include("/partials/confirm-dialog") %>
+    <script src="/confirm-dialog.js" defer></script>
+    <%~ include("/partials/toast") %>
+    <script src="/toast.js" defer></script>
+    <!-- HTMX: partial HTML swaps for small actions (no JSON API). -->
+    <script src="/vendor/htmx.min.js" defer></script>
   </body>
 </html>
