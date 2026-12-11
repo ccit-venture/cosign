@@ -238,6 +238,16 @@ bun run d1:migrate:remote
 bun run worker:deploy
 ```
 
+> **Custom domain harus satu akun dengan Worker.** Zone yang dipakai sebagai
+> custom domain (`routes` + `custom_domain`) wajib berada di akun Cloudflare
+> yang sama dengan worker/D1/R2-nya; kalau tidak, deploy gagal dengan
+> `Can't infer zone from route`. Alternatifnya (bukan yang dipakai di sini):
+> pindahkan zone ke akun Worker, atau CNAME proxied ke `<worker>.<sub>.workers.dev`.
+>
+> Catatan lapangan: `*.workers.dev` diblokir beberapa ISP di Indonesia (DNS
+> diarahkan ke halaman blokir), jadi untuk pengguna nyata **pakai custom
+> domain**, dan `workers_dev` dimatikan.
+
 `bun run deploy:check` (dipanggil otomatis oleh `worker:deploy`) menolak deploy
 kalau `wrangler.jsonc` masih memuat placeholder `database_id` / `CSRF_ORIGIN`,
 supaya tidak pernah ter-deploy Worker yang D1-nya tidak terhubung.
@@ -246,7 +256,7 @@ Variabel yang dibaca Worker (`wrangler.jsonc` → `vars`, atau `wrangler secret`
 
 | Variabel | Wajib | Isi |
 |---|---|---|
-| `CSRF_ORIGIN` | ya | origin publik, mis. `https://cosign.example.com` |
+| `CSRF_ORIGIN` | ya | origin publik, mis. `https://cosign.ccitventure.my.id`. Boleh lebih dari satu dipisah koma (mis. saat pindah domain) |
 | `PBKDF2_ITERATIONS` | tidak | biaya hash password (default `100000`) |
 | `MIGRATE_ON_BOOT` | tidak | biarkan kosong di production; `1` hanya untuk dev |
 
