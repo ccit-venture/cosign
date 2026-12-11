@@ -144,9 +144,18 @@ async function tableExists(db: SqlDriver, name: string): Promise<boolean> {
  * no-op on new databases and safe to run on every boot. */
 async function renameLegacySchema(db: SqlDriver): Promise<void> {
   for (const [from, to] of TABLE_RENAMES) {
-    if ((await tableExists(db, from)) && !(await tableExists(db, to))) {
-      await db.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+    if (!(await tableExists(db, from))) continue;
+
+    if (await tableExists(db, to)) {
+      // An older build already created the English table but left the data
+      // behind in the Indonesian one (this happened on dev machines that ran
+      // both schemas). Drop the empty shell so the rename reconnects the rows.
+      const row = await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${to}`);
+      if (Number(row?.n ?? 0) > 0) continue; // both have data: leave untouched
+      await db.exec(`DROP TABLE ${to}`);
     }
+
+    await db.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
   }
 
   for (const { table, from, to } of COLUMN_RENAMES) {

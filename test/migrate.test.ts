@@ -134,6 +134,49 @@ describe("migrate: Indonesian schema → English", () => {
     expect(indexes).toContain("idx_work_slots_key");
   });
 
+  test("recovers when both schemas exist and the English one is empty", async () => {
+    // Dev machines got this state: an old build created `works` (empty) while
+    // the real rows were still in `karya`.
+    const driver = await freshDriver(`
+      ${""}
+      CREATE TABLE karya (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, judul TEXT NOT NULL,
+        deskripsi TEXT, kategori TEXT, tipe TEXT NOT NULL DEFAULT '2d'
+      );
+      INSERT INTO karya (id, user_id, judul) VALUES ('k1', 'u1', 'Lama');
+      CREATE TABLE works (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+        description TEXT, category TEXT, type TEXT NOT NULL DEFAULT '2d'
+      );
+    `);
+
+    await migrate(driver);
+
+    const work = await driver.get<Record<string, unknown>>("SELECT * FROM works WHERE id = 'k1'");
+    expect(work!.title).toBe("Lama");
+    expect(await driver.get("SELECT name FROM sqlite_master WHERE name = 'karya'")).toBe(null);
+  });
+
+  test("leaves both tables alone when the English one already has rows", async () => {
+    const driver = await freshDriver(`
+      CREATE TABLE karya (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, judul TEXT NOT NULL,
+        deskripsi TEXT, kategori TEXT, tipe TEXT NOT NULL DEFAULT '2d'
+      );
+      INSERT INTO karya (id, user_id, judul) VALUES ('old', 'u1', 'Lama');
+      CREATE TABLE works (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+        description TEXT, category TEXT, type TEXT NOT NULL DEFAULT '2d'
+      );
+      INSERT INTO works (id, user_id, title) VALUES ('new', 'u1', 'Baru');
+    `);
+
+    await migrate(driver);
+
+    // Nothing is lost: the populated table is never dropped.
+    expect(await driver.get("SELECT id FROM works WHERE id = 'new'")).not.toBe(null);
+  });
+
   test("a new database never sees the rename path", async () => {
     const driver = await freshDriver();
     await migrate(driver);
