@@ -54,6 +54,9 @@ bun run dev:css           # terminal kedua: watch Tailwind
 | `bun run admin:grant <username>` | jadikan `admin` |
 | `bun run superadmin:grant <username>` | jadikan `superadmin` |
 | `bun run admin:revoke <username>` | kembalikan ke `member` |
+| `bun run seed:vector [username] [--fill]` | tulis sampel vector ke `demo-assets/` (opsional buat karya demo) |
+| `bun run seed:anchor <username>` | padanan raster (`canvas`) dari sampel yang sama |
+| `bun run vendor:htmx` | salin `htmx.min.js` ke `public/vendor/` |
 
 Akun admin **tidak bisa** dibuat dari UI — daftar user dulu, lalu jalankan
 perintah CLI di atas. `superadmin` hanya bisa diubah lewat CLI.
@@ -110,6 +113,21 @@ perlu terminal.
 - File disimpan sebagai `uploads/<uuid>.<ext>`; hapus karya = hapus file juga.
 - Owner check wajib di semua route studio (`/studio/karya/:id`), admin dijaga
   `requireAdmin`.
+
+## Maintainer (CLI)
+
+Seeder sampel vector/raster — **tidak dibutuhkan tim desain**: mereka cukup
+mengunduh 13 file sampel lewat tombol di `/studio/publications/vector-guide`.
+
+```bash
+bun run seed:vector                     # 13 file SVG ke demo-assets/vector/
+bun run seed:vector <username> --fill   # sekaligus buat karya "Vector Sample"
+bun run seed:anchor <username>          # padanan raster (canvas) dari sampel sama
+```
+
+Sumber tunggal isi sampel adalah `src/vector-sample-pack.ts`, dipakai oleh
+seeder CLI maupun tombol unduh (`src/zip.ts`) — jadi isinya tidak mungkin
+berbeda. `demo-assets/` di-gitignore (berkas referensi, bukan konten produksi).
 
 ## Testing
 
