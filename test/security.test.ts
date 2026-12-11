@@ -72,3 +72,35 @@ describe("injectLocals — static assets skip DB", () => {
     expect(res.headers.get("content-type")).toContain("javascript");
   });
 });
+
+describe("CSRF — daftar origin", () => {
+  test("origin kedua dalam daftar tetap diterima (transisi domain)", async () => {
+    const { createApp } = await import("../src/app");
+    const { BunSqliteDriver } = await import("../src/data/bun-sqlite");
+    const { migrate } = await import("../src/data/migrate");
+    const { Database } = await import("bun:sqlite");
+
+    const driver = new BunSqliteDriver(new Database(":memory:"));
+    await migrate(driver);
+
+    const app = createApp(
+      { driver, kind: "sqlite" },
+      {
+        // Dua origin, dipisah koma dan spasi — seperti di wrangler.jsonc.
+        csrfOrigin: "https://cosign.perogeremmer.id, https://cosign.pub5.workers.dev",
+        assets: () => {},
+      }
+    );
+
+    const post = (origin: string) =>
+      app.request("/studio/login", {
+        method: "POST",
+        headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+        body: "username=nobody&password=wrong",
+      });
+
+    expect((await post("https://cosign.perogeremmer.id")).status).not.toBe(403);
+    expect((await post("https://cosign.pub5.workers.dev")).status).not.toBe(403);
+    expect((await post("https://evil.example")).status).toBe(403);
+  });
+});

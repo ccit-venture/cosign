@@ -9,6 +9,11 @@
   // jalan non-interaktif ("More than one account available").
   "account_id": "ee097ef2dd9abdd294e9cf8ad54cf80b",
 
+  // Domain publik utama: cosign.perogeremmer.id (CNAME proxied ke workers.dev,
+  // karena zone-nya ada di akun Cloudflare lain — custom domain Worker wajib
+  // satu akun). Worker tetap hidup di workers.dev sebagai target CNAME dan
+  // untuk debugging.
+
   // Aset statis `public/` (style.css, JS, placeholders) dilayani langsung oleh
   // Cloudflare — request yang tidak cocok dengan file statis masuk ke worker.
   "assets": {
@@ -38,10 +43,13 @@
   "vars": {
     // HARUS sama dengan origin publik (termasuk https); tanpa ini semua form
     // POST dibalas 403. Ganti dengan domain final sebelum deploy.
-    "CSRF_ORIGIN": "https://cosign.pub5.workers.dev"
+    "CSRF_ORIGIN": "https://cosign.perogeremmer.id,https://cosign.pub5.workers.dev"
   },
 
   "observability": {
     "enabled": true
-  }
+  },
+
+  // Jangan ekspos URL preview per-deploy (hanya dipakai debugging internal).
+  "preview_urls": false
 }

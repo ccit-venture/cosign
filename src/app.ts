@@ -7,7 +7,11 @@ import type { AppEnv } from "./view";
 import { web } from "./routes/web";
 
 export interface AppOptions {
-  /** Origin publik yang diizinkan untuk form POST (CSRF). */
+  /**
+   * Origin publik yang diizinkan untuk form POST (CSRF). Boleh lebih dari satu
+   * dipisah koma — dipakai saat transisi domain (mis. workers.dev sementara
+   * sembari custom domain disiapkan).
+   */
   csrfOrigin: string;
   /**
    * Middleware penyajian aset statis/media — beda per runtime:
@@ -27,7 +31,11 @@ export function createApp(db: Db, options: AppOptions) {
   // need `unpkg.com` + `cdn.jsdelivr.net` (boxicons, three.js) to be worth a
   // policy. Keep CSP out of the defaults so it never gets clobbered here.
   app.use("*", secureHeaders());
-  app.use("*", csrf({ origin: [options.csrfOrigin] }));
+  const allowedOrigins = options.csrfOrigin
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.use("*", csrf({ origin: allowedOrigins }));
 
   // --- health check ---
   app.get("/health", (c) => c.json({ ok: true, driver: db.kind }));
