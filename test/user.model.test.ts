@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { UserModel } from "../src/models/user.model";
 import { createTestDb } from "./helpers";
+import { BunPasswords } from "../src/platform/passwords-bun";
+import { DiskStorage } from "../src/platform/storage-disk";
+import { configureRuntime } from "../src/runtime";
+
+// Model memakai facade password/storage — konfigurasikan runtime seperti di server.
+configureRuntime({ storage: new DiskStorage("uploads"), passwords: new BunPasswords() });
+
 
 describe("UserModel", () => {
   test("create + verifyPassword benar → return userId", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
 
     const id = await users.create("fajar", "rahasia123", "Fajar Ramadhan");
@@ -12,7 +19,7 @@ describe("UserModel", () => {
   });
 
   test("verifyPassword salah → null", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
     await users.create("fajar", "rahasia123");
 
@@ -21,7 +28,7 @@ describe("UserModel", () => {
   });
 
   test("verifyPassword tetap jalankan hash untuk user tak ada (anti timing leak)", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
     await users.create("fajar", "rahasia123");
 
@@ -40,32 +47,32 @@ describe("UserModel", () => {
   });
 
   test("findByUsername mendeteksi username duplikat", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
     await users.create("fajar", "rahasia123");
 
-    expect(users.findByUsername("fajar")).not.toBeNull();
-    expect(users.findByUsername("orang-lain")).toBeNull();
+    expect(await users.findByUsername("fajar")).not.toBeNull();
+    expect(await users.findByUsername("orang-lain")).toBeNull();
   });
 
   test("findPublic tidak membocorkan password_hash", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
 
     const id = await users.create("fajar", "rahasia123");
-    const pub = users.findPublic(id) as Record<string, unknown>;
+    const pub = (await users.findPublic(id)) as Record<string, unknown>;
     expect(pub.username).toBe("fajar");
     expect(pub.password_hash).toBeUndefined();
   });
 
   test("usernameExists abaikan kapital", async () => {
-    const db = createTestDb();
+    const db = await createTestDb();
     const users = new UserModel(db);
     await users.create("fajar", "rahasia123");
 
-    expect(users.usernameExists("fajar")).toBe(true);
-    expect(users.usernameExists("Fajar")).toBe(true);
-    expect(users.usernameExists("FAJAR")).toBe(true);
-    expect(users.usernameExists("fajar2")).toBe(false);
+    expect(await users.usernameExists("fajar")).toBe(true);
+    expect(await users.usernameExists("Fajar")).toBe(true);
+    expect(await users.usernameExists("FAJAR")).toBe(true);
+    expect(await users.usernameExists("fajar2")).toBe(false);
   });
 });

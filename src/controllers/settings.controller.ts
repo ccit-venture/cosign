@@ -1,11 +1,16 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { existsSync } from "fs";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import { UserModel } from "../models/user.model";
 import { requireAuth } from "../middleware/auth.middleware";
 import { view, redirect, flashSuccess, flashError, type AppEnv } from "../view";
-import { saveImage, removeUpload, MAX_UPLOAD_BODY } from "../uploads";
+import {
+  saveImage,
+  putUploadFile,
+  removeUpload,
+  uploadExists,
+  MAX_UPLOAD_BODY,
+} from "../uploads";
 
 const MAX_FULL_NAME = 80;
 const MAX_BIO = 500;
@@ -17,16 +22,11 @@ const MAX_BIO = 500;
 export function settingsController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  if (!db.sqlite) {
-    app.all("*", (c) => c.text("supabase mode not implemented", 501));
-    return app;
-  }
-
-  const users = new UserModel(db.sqlite);
+  const users = new UserModel(db.driver);
 
   // GET /studio/settings — settings page (profile + public profile + account)
-  app.get("/settings", requireAuth(db), (c) => {
-    return view(c, "studio/settings", { profil: users.findPublic(c.get("userId")) });
+  app.get("/settings", requireAuth(db), async (c) => {
+    return view(c, "studio/settings", { profil: await users.findPublic(c.get("userId")) });
   });
 
   // Legacy: settings used to live at /studio/profil
@@ -47,7 +47,7 @@ export function settingsController(db: Db) {
       return redirect(c, "/studio/settings");
     }
 
-    users.updateProfile(c.get("userId"), { fullName, bio });
+    await users.updateProfile(c.get("userId"), { fullName, bio });
     flashSuccess(c, "Profile updated.");
     return redirect(c, "/studio/settings");
   });
@@ -75,22 +75,22 @@ export function settingsController(db: Db) {
         flashError(c, saved.error);
         return redirect(c, "/studio/settings");
       }
-      await Bun.write(saved.path, file);
-      if (!existsSync(saved.path)) {
+      await putUploadFile(saved.path, file);
+      if (!(await uploadExists(saved.path))) {
         flashError(c, "Failed to save the image on the server.");
         return redirect(c, "/studio/settings");
       }
-      const previous = users.setAvatar(c.get("userId"), saved.path);
-      removeUpload(previous);
+      const previous = await users.setAvatar(c.get("userId"), saved.path);
+      await removeUpload(previous);
       flashSuccess(c, "Avatar updated.");
       return redirect(c, "/studio/settings");
     }
   );
 
   // POST /studio/settings/avatar/delete — remove avatar
-  app.post("/settings/avatar/delete", requireAuth(db), (c) => {
-    const previous = users.setAvatar(c.get("userId"), null);
-    removeUpload(previous);
+  app.post("/settings/avatar/delete", requireAuth(db), async (c) => {
+    const previous = await users.setAvatar(c.get("userId"), null);
+    await removeUpload(previous);
     flashSuccess(c, "Avatar removed.");
     return redirect(c, "/studio/settings");
   });

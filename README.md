@@ -25,18 +25,27 @@
 
 ## Stack
 
-**Bun** · **Hono** · **Eta** (template) · **SQLite** · **Tailwind CSS v4** ·
+**Bun** · **Hono** · **Eta** (template) · **SQLite / D1** · **Tailwind CSS v4** ·
 vanilla JS + **HTMX**
 
 Arsitektur: server-rendered MVC gaya Laravel (routes → controller → model →
 view Eta). Semua mutasi lewat **form POST + redirect (PRG)** — tidak ada JSON
 API. UI web berbahasa Inggris.
 
+Dua runtime, satu basis kode:
+
+| | Server (Bun/Docker) | Cloudflare Workers |
+|---|---|---|
+| DB | SQLite (`bun:sqlite`) | **D1** |
+| Media upload | disk `uploads/` | **R2** |
+| Password | argon2id | PBKDF2 (Web Crypto) |
+| Entry | `src/index.ts` | `src/worker.ts` |
+
 ## Quickstart
 
 ```bash
 bun install
-cp .env.example .env      # default sqlite, tanpa Supabase
+cp .env.example .env      # default sqlite
 bun run dev               # → http://localhost:3000
 bun run dev:css           # terminal kedua: watch Tailwind
 ```
@@ -58,6 +67,11 @@ bun run dev:css           # terminal kedua: watch Tailwind
 | `bun run seed:vector [username] [--fill]` | tulis sampel vector ke `demo-assets/` (opsional buat karya demo) |
 | `bun run seed:anchor <username>` | padanan raster (`canvas`) dari sampel yang sama |
 | `bun run vendor:htmx` | salin `htmx.min.js` ke `public/vendor/` |
+| `bun run views:build` | kompilasi template untuk Worker → `src/views.generated.ts` |
+| `bun run worker:dev` | `wrangler dev` (D1 + R2 lokal, port 8787) |
+| `bun run worker:deploy` | build CSS + kompilasi template + `wrangler deploy` |
+| `bun run d1:migrate:local` / `:remote` | terapkan migrasi ke D1 lokal / produksi |
+| `bun run d1:migration:build` | regenerate `migrations/d1/0001_init.sql` dari skema |
 
 Akun admin **tidak bisa** dibuat dari UI — daftar user dulu, lalu jalankan
 perintah CLI di atas. `superadmin` hanya bisa diubah lewat CLI.
@@ -68,33 +82,39 @@ Salin `.env.example` → `.env` (jangan di-commit).
 
 | Variabel | Default | Keterangan |
 |---|---|---|
-| `DB_DRIVER` | `sqlite` | `sqlite` \| `supabase` |
+| `DB_DRIVER` | `sqlite` | hanya `sqlite`; D1 dikonfigurasi lewat `wrangler.jsonc` |
 | `DB_FILE` | `data/app.db` | path SQLite |
+| `UPLOAD_DIR` | `uploads` | folder media di server (Workers memakai R2) |
 | `NODE_ENV` | `development` | `production` → cache template Eta |
 | `CSRF_ORIGIN` | `http://localhost:3000` | origin yang diizinkan untuk CSRF |
-| `APP_URL` | `http://localhost:3000` | base URL publik (`https://` → cookie `secure`) |
-| `SUPABASE_URL` / `SUPABASE_ANON_KEY` | — | hanya saat `DB_DRIVER=supabase` |
+| `APP_URL` | `http://localhost:3000` | base URL publik (dipakai pesan & redirect) |
 
-> **Supabase belum diimplementasikan.** Route masih *sqlite-first*; mode
-> `supabase` mengembalikan `501`. Lihat `supabase/migrations/001_init.sql`.
+> Driver Supabase sudah dihapus. Untuk Cloudflare Workers, variabel diset di
+> `wrangler.jsonc` (`vars`) dan `.dev.vars` (lokal); lihat `docs/DEPLOY.md` §6.
 
 ## Struktur
 
 ```
 src/
-├── app.ts, index.ts      # bootstrap Hono + middleware global
-├── db.ts                 # koneksi DB + migrasi
-├── view.ts               # setup Eta + helper view/redirect/flash
+├── index.ts              # entry server Bun (Docker/systemd)
+├── worker.ts             # entry Cloudflare Workers (D1 + R2 + assets)
+├── app.ts                # Hono app + middleware global (netral platform)
+├── view.ts               # renderer Eta (di-inject per runtime) + flash helper
+├── runtime.ts            # Db (driver) + storage/password aktif
 ├── composition.ts        # komposisi layer (latest parts, like count)
-├── svg.ts, zip.ts, uploads.ts, imagesize.ts
-├── models/               # query SQL: user, session, karya, comment, follow, moderation
+├── svg.ts, zip.ts, uploads.ts, imagesize.ts, passwords.ts
+├── data/                 # SqlDriver: bun-sqlite.ts, d1.ts, schema.ts, migrate.ts
+├── platform/             # storage disk/R2, password argon2/PBKDF2
+├── models/               # query SQL async: user, session, karya, comment, follow, moderation
 ├── controllers/          # auth, settings, page, karya, admin
 ├── middleware/           # auth, admin, locals, rate-limit
 └── routes/web.ts         # semua route web
 views/                    # template Eta (layouts, partials, studio, homepage, admin)
-public/                   # style.css (hasil build), customizer.js, studio-canvas.js, dst.
-uploads/                  # file hasil upload (gitignored)
+public/                   # style.css (hasil build), customizer.js, dst. — aset statis
+migrations/d1/            # migrasi D1 (digenerate dari src/data/schema.ts)
+uploads/                  # media di server (gitignored)
 test/                     # unit test
+wrangler.jsonc            # konfigurasi Cloudflare Workers (D1, R2, assets)
 ```
 
 Halaman utama: `/` (explore), `/feed`, `/profil/:username`, `/karya/:id`,
@@ -160,16 +180,26 @@ docker compose exec app bun run admin:grant <username>
 Panduan lengkap (volume, backup/restore, TLS Caddy, systemd, rollback,
 troubleshooting) ada di **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
-> **Cloudflare Workers + D1 belum didukung.** Data layer masih memakai
-> `bun:sqlite` yang sinkron (D1 async), upload menulis ke disk (Workers tidak
-> punya filesystem), dan password memakai argon2 (tidak tersedia di Workers).
-> Rincian blocker + urutan refactor: [docs/DEPLOY.md §6](docs/DEPLOY.md#6-cloudflare-workers--d1-belum-didukung).
+### Cloudflare Workers (D1 + R2)
+
+```bash
+bunx wrangler login
+bunx wrangler d1 create cosign        # → salin database_id ke wrangler.jsonc
+bunx wrangler r2 bucket create cosign-uploads
+bun run d1:migrate:remote             # apply skema
+bun run worker:deploy                 # build CSS + kompilasi template + deploy
+```
+
+Lokal: `cp .dev.vars.example .dev.vars` → `bun run d1:migrate:local` →
+`bun run worker:dev` (http://localhost:8787). Detail, batasan (hash password,
+transaksi D1, rate limit) ada di
+[docs/DEPLOY.md §6](docs/DEPLOY.md#6-cloudflare-workers--d1).
 
 ### Catatan produksi
 
 - `CSRF_ORIGIN` wajib sama dengan origin publik — kalau tidak, semua form POST 403.
 - `public/style.css` di-gitignore → pipeline deploy **wajib** jalankan `bun run build:css`.
-- `data/` dan `uploads/` harus persisten; `uploads/` hardcoded relatif ke CWD.
+- `data/` dan `uploads/` harus persisten di server (Workers memakai D1 + R2, jadi tidak perlu volume).
 - Jalankan hanya **satu** instance (SQLite + rate limiter in-memory).
 
 ## Kontribusi

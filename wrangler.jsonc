@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cosign",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-01-01",
+
+  // Aset statis `public/` (style.css, JS, placeholders) dilayani langsung oleh
+  // Cloudflare — request yang tidak cocok dengan file statis masuk ke worker.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+
+  // D1 = database. Buat dulu: `bunx wrangler d1 create cosign`,
+  // lalu ganti database_id di bawah dengan id dari output perintah itu.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cosign",
+      "database_id": "GANTI_DENGAN_DATABASE_ID_D1",
+      "migrations_dir": "migrations/d1"
+    }
+  ],
+
+  // R2 = media hasil upload (gambar part, avatar, SVG, asset 3D).
+  // Buat dulu: `bunx wrangler r2 bucket create cosign-uploads`.
+  "r2_buckets": [
+    {
+      "binding": "UPLOADS",
+      "bucket_name": "cosign-uploads"
+    }
+  ],
+
+  "vars": {
+    // HARUS sama dengan origin publik; tanpa ini semua form POST dibalas 403.
+    "CSRF_ORIGIN": "https://cosign.example.com"
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}

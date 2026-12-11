@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import { UserModel } from "../models/user.model";
 import {
   createSession,
@@ -18,12 +18,7 @@ const authLimiter = () => rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 export function authController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  if (!db.sqlite) {
-    app.all("*", (c) => c.text("supabase mode not implemented", 501));
-    return app;
-  }
-
-  const users = new UserModel(db.sqlite);
+  const users = new UserModel(db.driver);
 
   app.get("/login", redirectIfAuthenticated(db), (c) =>
     view(c, "studio/auth/login", {
@@ -52,7 +47,7 @@ export function authController(db: Db) {
 
     // Suspended accounts cannot sign in (checked after password verify, so the
     // message never reveals whether a username exists).
-    if (!users.isActive(id)) {
+    if (!(await users.isActive(id))) {
       return view(c, "studio/auth/login", {
         errors: ["This account is suspended. Contact an administrator."],
         old: { username },
@@ -85,7 +80,7 @@ export function authController(db: Db) {
     if (!password || password.length < 6) {
       errors.push("Password must be at least 6 characters.");
     }
-    if (username && users.usernameExists(username)) {
+    if (username && (await users.usernameExists(username))) {
       errors.push("That username is already taken.");
     }
 
@@ -102,8 +97,8 @@ export function authController(db: Db) {
     return redirect(c, "/studio");
   });
 
-  app.post("/logout", requireAuth(db), (c) => {
-    destroySession(c, db);
+  app.post("/logout", requireAuth(db), async (c) => {
+    await destroySession(c, db);
     flashSuccess(c, "Signed out.");
     return redirect(c, "/");
   });

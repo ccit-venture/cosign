@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "fs";
-import { Database } from "bun:sqlite";
+import { BunSqliteDriver } from "../src/data/bun-sqlite";
 import { createTestApp, createTestDb, cookieFrom, formHeaders, formPostHeaders, registerUser } from "./helpers";
 import { imageSize, svgSize } from "../src/imagesize";
 import { parseViewBox, partLayout, layersFor } from "../src/composition";
-import { migrate } from "../src/db";
+import { migrate } from "../src/data/migrate";
 import type { KaryaPart, KaryaSlot } from "../src/models/karya.model";
 
 /** Minimal PNG header — enough for the dimension reader (IHDR). */
@@ -148,7 +148,7 @@ describe("anchor layout math", () => {
 
 describe("Web — slot builder & multipart upload", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -286,7 +286,7 @@ describe("Web — slot builder & multipart upload", () => {
       body: form,
     });
 
-    const db = createTestDb();
+    const db = await createTestDb();
     void db; // (separate app instance — read state through the pages below)
 
     const first = await (await app.request(`/karya/${karyaId}`)).text();
@@ -416,24 +416,24 @@ describe("Web — slot builder & multipart upload", () => {
 });
 
 describe("migrate — legacy parts get anchored slots", () => {
-  test("backfill creates a slot per legacy category with the old layout", () => {
-    const db: Database = createTestDb();
-    db.query("INSERT INTO users (id, username, password_hash) VALUES ('u1', 'u', 'x')").run();
-    db.query("INSERT INTO karya (id, user_id, judul) VALUES ('k1', 'u1', 'Legacy')").run();
+  test("backfill creates a slot per legacy category with the old layout", async () => {
+    const db: BunSqliteDriver = await createTestDb();
+    await db.run("INSERT INTO users (id, username, password_hash) VALUES ('u1', 'u', 'x')");
+    await db.run("INSERT INTO karya (id, user_id, judul) VALUES ('k1', 'u1', 'Legacy')");
     // Simulate rows created before the anchor migration.
-    db.query(
+    await db.run(
       `INSERT INTO karya_parts (id, karya_id, kategori, media_path, media_type)
        VALUES ('p1', 'k1', 'head', 'uploads/h.png', 'image/png')`
-    ).run();
-    db.query(
+    );
+    await db.run(
       `INSERT INTO karya_parts (id, karya_id, kategori, media_path, media_type)
        VALUES ('p2', 'k1', 'background', 'uploads/b.png', 'image/png')`
-    ).run();
-    db.query("UPDATE karya_parts SET slot_id = NULL, is_default = 0").run();
+    );
+    await db.run("UPDATE karya_parts SET slot_id = NULL, is_default = 0");
 
-    migrate(db);
+    await migrate(db);
 
-    const slots = db.query("SELECT * FROM karya_slots ORDER BY z_index").all() as KaryaSlot[];
+    const slots = (await db.all("SELECT * FROM karya_slots ORDER BY z_index")) as KaryaSlot[];
     expect(slots.map((s) => s.slot_key)).toEqual(["background", "head"]);
     // Legacy head: 40% wide, top-centre mounted.
     const head = slots.find((s) => s.slot_key === "head")!;
@@ -441,21 +441,21 @@ describe("migrate — legacy parts get anchored slots", () => {
     expect(head.anchor_y).toBe(0);
     expect(head.swappable).toBe(1);
 
-    const parts = db.query("SELECT * FROM karya_parts").all() as KaryaPart[];
+    const parts = (await db.all("SELECT * FROM karya_parts")) as KaryaPart[];
     const headPart = parts.find((p) => p.kategori === "head")!;
     expect(headPart.width_ratio).toBe(0.4);
     expect(headPart.is_default).toBe(1);
     expect(headPart.slot_id).toBe(head.id);
 
     // Idempotent: re-running must not duplicate slots.
-    migrate(db);
-    expect((db.query("SELECT COUNT(*) AS n FROM karya_slots").get() as { n: number }).n).toBe(2);
+    await migrate(db);
+    expect(((await db.get("SELECT COUNT(*) AS n FROM karya_slots")) as { n: number }).n).toBe(2);
   });
 });
 
 describe("customizer markup", () => {
   test("legacy single-category upload still renders the old names", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -497,7 +497,7 @@ describe("customizer markup", () => {
 
 describe("Web — canvas layout editor", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -642,7 +642,7 @@ describe("Web — canvas layout editor", () => {
 describe("Web — per-variant drag (this variant vs all variants)", () => {
   /** Upload two head variants and return their ids + the slot id. */
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -807,7 +807,7 @@ describe("Web — per-variant drag (this variant vs all variants)", () => {
 describe("Web — layer order (z-index stack)", () => {
   /** Karya with three stacked slots: background, body, head. */
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -947,7 +947,7 @@ describe("Web — layer order (z-index stack)", () => {
 
 describe("Web — lock / unlock a layer", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1047,7 +1047,7 @@ describe("Web — lock / unlock a layer", () => {
 
 describe("Web — quick actions keep unsaved layout edits", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1192,7 +1192,7 @@ describe("Web — quick actions keep unsaved layout edits", () => {
 
 describe("Web — empty layout fields never destroy a layer", () => {
   test("empty hidden inputs are ignored instead of parsed as 0", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1259,7 +1259,7 @@ describe("Web — empty layout fields never destroy a layer", () => {
 
 describe("Web — beginner flow (no numbers)", () => {
   test("dropping images creates one layer per file, named after the file", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1311,7 +1311,7 @@ describe("Web — beginner flow (no numbers)", () => {
   });
 
   test("new layer needs only a name and starts on top, centred, swappable", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1327,7 +1327,7 @@ describe("Web — beginner flow (no numbers)", () => {
     });
     expect(res.status).toBe(302);
 
-    const db = createTestDb();
+    const db = await createTestDb();
     void db;
     const builder = await (await app.request(`/studio/karya/${karyaId}/slots`, { headers: { cookie } })).text();
     expect(builder).toContain("Hair");
@@ -1346,7 +1346,7 @@ describe("Web — beginner flow (no numbers)", () => {
   });
 
   test("uploading to a layer needs no numbers either", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1397,7 +1397,7 @@ describe("Web — HTMX partial swaps (no page reload)", () => {
   const htmxHeaders = { ...formHeaders, "HX-Request": "true" };
 
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1537,7 +1537,7 @@ describe("Web — HTMX partial swaps (no page reload)", () => {
 
 describe("Web — builder chrome stays out of the way", () => {
   test("add-images form floats inside the canvas instead of taking a row", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1561,7 +1561,7 @@ describe("Web — builder chrome stays out of the way", () => {
   });
 
   test("arrangement controls are a single compact row", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1604,7 +1604,7 @@ describe("Web — seamless builder (HTMX for add layer, upload, drop)", () => {
   const htmxFiles = { ...formHeaders, "HX-Request": "true" };
 
   async function setup(layers = 1) {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1784,7 +1784,7 @@ describe("Web — deleting images/layers (seamless + actually routed)", () => {
   const htmx = { ...formHeaders, "HX-Request": "true" };
 
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1939,7 +1939,7 @@ describe("Web — deleting images/layers (seamless + actually routed)", () => {
 
 describe("Web — add layer form", () => {
   test("opts into being cleared after a successful HTMX add", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -1962,7 +1962,7 @@ describe("Web — saving the arrangement is seamless", () => {
   const htmx = { ...formPostHeaders, "HX-Request": "true" };
 
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -2071,7 +2071,7 @@ describe("Web — saving the arrangement is seamless", () => {
 
 describe("Web — the previewed variant survives a reload", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -2173,7 +2173,7 @@ describe("Web — the previewed variant survives a reload", () => {
 
 describe("Web — every variant keeps its own position", () => {
   async function setup() {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",

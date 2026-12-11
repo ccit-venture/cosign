@@ -1,7 +1,7 @@
 import { env } from "bun";
 import { mkdirSync, writeFileSync } from "fs";
-import { Database } from "bun:sqlite";
-import { migrate } from "../src/db";
+import { BunSqliteDriver } from "../src/data/bun-sqlite";
+import { migrate } from "../src/data/migrate";
 import { KaryaModel } from "../src/models/karya.model";
 import { buildMasterSvg, sanitizeSvg, wrapAsComponent } from "../src/svg";
 import { PACK, PACK_HEIGHT, PACK_WIDTH } from "../src/vector-sample-pack";
@@ -45,34 +45,36 @@ if (!fill) {
 
 // --- optional: create the demo work and insert the parts -----------------
 
-const db = new Database(env.DB_FILE || "data/app.db", { create: true });
-migrate(db);
+const driver = BunSqliteDriver.open(env.DB_FILE || "data/app.db");
+await migrate(driver);
 
-const user = db.query("SELECT id, username FROM users WHERE username = ?").get(username) as
-  | { id: string; username: string }
-  | null;
+const user = await driver.get<{ id: string; username: string }>(
+  "SELECT id, username FROM users WHERE username = ?",
+  [username]
+);
 if (!user) {
   console.error(`✖ User "${username}" not found. Register the account first.`);
   process.exit(1);
 }
 
-const karya = new KaryaModel(db);
-const existing = db
-  .query("SELECT id FROM karya WHERE user_id = ? AND judul = ?")
-  .get(user.id, "Vector Sample") as { id: string } | null;
+const karya = new KaryaModel(driver);
+const existing = await driver.get<{ id: string }>(
+  "SELECT id FROM karya WHERE user_id = ? AND judul = ?",
+  [user.id, "Vector Sample"]
+);
 if (existing) {
   console.log(`• Work already exists: /studio/karya/${existing.id}/slots`);
   process.exit(0);
 }
 
-const karyaId = karya.create({
+const karyaId = await karya.create({
   userId: user.id,
   judul: "Vector Sample",
   deskripsi: "Contoh standar layer vector untuk tim multimedia (artboard 400×500).",
   kategori: "illustration",
 });
-karya.setViewBox(karyaId, `0 0 ${W} ${H}`);
-karya.setRenderMode(karyaId, "vector");
+await karya.setViewBox(karyaId, `0 0 ${W} ${H}`);
+await karya.setRenderMode(karyaId, "vector");
 
 /** "04-head.gold.svg" → layer "head", variant "gold", z from "04" */
 function parseName(file: string) {
@@ -97,7 +99,7 @@ for (const [file, raw] of Object.entries(PACK)) {
   const { slotKey, label, order, part } = parseName(file);
   let slotId = slotIds.get(slotKey);
   if (!slotId) {
-    slotId = karya.addSlot({
+    slotId = await karya.addSlot({
       karyaId,
       slotKey,
       label,
@@ -108,8 +110,8 @@ for (const [file, raw] of Object.entries(PACK)) {
     });
     slotIds.set(slotKey, slotId);
   }
-  const hasDefault = karya.partsBySlot(slotId).some((p) => p.is_default === 1);
-  karya.addPart({
+  const hasDefault = (await karya.partsBySlot(slotId)).some((p) => p.is_default === 1);
+  await karya.addPart({
     karyaId,
     kategori: slotKey,
     mediaPath: `${OUT_DIR}/${file}`,
@@ -130,10 +132,10 @@ console.log(`  builder : http://localhost:3000/studio/karya/${karyaId}/slots`);
 console.log(`  publik  : http://localhost:3000/karya/${karyaId}`);
 
 // master document sanity check (what the public page will render)
-const parts = karya.parts(karyaId).filter((p) => p.svg_markup);
-const slots = karya.slots(karyaId);
+const parts = (await karya.parts(karyaId)).filter((p) => p.svg_markup);
+const slots = await karya.slots(karyaId);
 const master = buildMasterSvg(
-  karya.viewBox(karyaId),
+  await karya.viewBox(karyaId),
   parts.map((p) => ({
     slot: slots.find((s) => s.id === p.slot_id)!.slot_key,
     part: p.media_path.split("/").pop()!.replace(/\.svg$/, ""),

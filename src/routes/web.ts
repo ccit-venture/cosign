@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import type { AppEnv } from "../view";
 import { injectLocals } from "../middleware/locals.middleware";
 import { authController } from "../controllers/auth.controller";

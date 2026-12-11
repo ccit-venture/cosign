@@ -1,8 +1,8 @@
 import { env } from "bun";
 import { mkdirSync, writeFileSync } from "fs";
 import { deflateSync } from "node:zlib";
-import { Database } from "bun:sqlite";
-import { migrate } from "../src/db";
+import { BunSqliteDriver } from "../src/data/bun-sqlite";
+import { migrate } from "../src/data/migrate";
 import { KaryaModel } from "../src/models/karya.model";
 
 /**
@@ -270,39 +270,41 @@ const SLOTS: Array<{
 
 // --- run ----------------------------------------------------------------
 
-const db = new Database(env.DB_FILE || "data/app.db", { create: true });
-migrate(db);
+const driver = BunSqliteDriver.open(env.DB_FILE || "data/app.db");
+await migrate(driver);
 
-const user = db.query("SELECT id, username FROM users WHERE username = ?").get(username) as
-  | { id: string; username: string }
-  | null;
+const user = await driver.get<{ id: string; username: string }>(
+  "SELECT id, username FROM users WHERE username = ?",
+  [username]
+);
 if (!user) {
   console.error(`✖ User "${username}" not found. Register the account first.`);
   process.exit(1);
 }
 
-const karya = new KaryaModel(db);
-const existing = db
-  .query("SELECT id FROM karya WHERE user_id = ? AND judul = ?")
-  .get(user.id, "Makara Character") as { id: string } | null;
+const karya = new KaryaModel(driver);
+const existing = await driver.get<{ id: string }>(
+  "SELECT id FROM karya WHERE user_id = ? AND judul = ?",
+  [user.id, "Makara Character"]
+);
 if (existing) {
   console.log(`• Work already exists: /studio/karya/${existing.id}/slots`);
   process.exit(0);
 }
 
-const karyaId = karya.create({
+const karyaId = await karya.create({
   userId: user.id,
   judul: "Makara Character",
   deskripsi: "Demo seeded for the anchor/multipart spike — swap head, hair and legs.",
   kategori: "illustration",
 });
-karya.setViewBox(karyaId, `0 0 ${CANVAS_W} ${CANVAS_H}`);
+await karya.setViewBox(karyaId, `0 0 ${CANVAS_W} ${CANVAS_H}`);
 
 const slotIds = new Map<string, string>();
 for (const slot of SLOTS) {
   slotIds.set(
     slot.key,
-    karya.addSlot({
+    await karya.addSlot({
       karyaId,
       slotKey: slot.key,
       label: slot.label,
@@ -327,8 +329,10 @@ for (const variant of VARIANTS) {
   const bitmap = variant.image();
   writeFileSync(stored, png);
   const slot = SLOTS.find((s) => s.key === variant.slot)!;
-  const alreadyDefault = karya.partsBySlot(slotIds.get(slot.key)!).some((p) => p.is_default === 1);
-  karya.addPart({
+  const alreadyDefault = (await karya.partsBySlot(slotIds.get(slot.key)!)).some(
+    (p) => p.is_default === 1
+  );
+  await karya.addPart({
     karyaId,
     kategori: slot.key,
     mediaPath: stored,

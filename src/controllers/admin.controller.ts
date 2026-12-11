@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import type { Db } from "../db";
+import type { Db } from "../runtime";
 import { UserModel, type UserStatus } from "../models/user.model";
 import { KaryaModel } from "../models/karya.model";
 import { CommentModel } from "../models/comment.model";
@@ -16,21 +16,16 @@ import { withComposition } from "../composition";
 export function adminController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  if (!db.sqlite) {
-    app.all("*", (c) => c.text("supabase mode not implemented", 501));
-    return app;
-  }
-
-  const users = new UserModel(db.sqlite);
-  const karya = new KaryaModel(db.sqlite);
-  const comments = new CommentModel(db.sqlite);
-  const log = new ModerationModel(db.sqlite);
+  const users = new UserModel(db.driver);
+  const karya = new KaryaModel(db.driver);
+  const comments = new CommentModel(db.driver);
+  const log = new ModerationModel(db.driver);
 
   app.use("*", requireAdmin(db));
 
   /** Role of the admin performing the request. */
-  function actorRole(c: Context<AppEnv>): "admin" | "superadmin" {
-    return users.isSuperAdmin(c.get("userId") as string) ? "superadmin" : "admin";
+  async function actorRole(c: Context<AppEnv>): Promise<"admin" | "superadmin"> {
+    return (await users.isSuperAdmin(c.get("userId") as string)) ? "superadmin" : "admin";
   }
 
   /**
@@ -40,10 +35,10 @@ export function adminController(db: Db) {
    *   - an admin can act on members only
    *   - a superadmin account can never be touched from the panel (CLI only)
    */
-  function canActOn(
+  async function canActOn(
     c: Context<AppEnv>,
     target: { id: string; role: "member" | "admin" | "superadmin" }
-  ): { ok: true } | { ok: false; message: string } {
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
     if (target.id === c.get("userId")) {
       return { ok: false, message: "You cannot moderate your own account." };
     }
@@ -53,7 +48,7 @@ export function adminController(db: Db) {
         message: "Superadmin accounts can only be changed from the CLI (bun run admin:revoke).",
       };
     }
-    if (target.role === "admin" && actorRole(c) !== "superadmin") {
+    if (target.role === "admin" && (await actorRole(c)) !== "superadmin") {
       return { ok: false, message: "Only a superadmin can moderate another admin." };
     }
     return { ok: true };
@@ -89,35 +84,35 @@ export function adminController(db: Db) {
   }
 
   // GET /admin — dashboard
-  app.get("/", (c) => {
-    const allUsers = users.listForAdmin();
-    const allKarya = karya.listForAdmin();
+  app.get("/", async (c) => {
+    const allUsers = await users.listForAdmin();
+    const allKarya = await karya.listForAdmin();
     const counts = {
       users: allUsers.length,
       suspended: allUsers.filter((u) => u.status === "suspended").length,
       admins: allUsers.filter((u) => u.role === "admin").length,
       works: allKarya.length,
       takenDown: allKarya.filter((k) => k.status === "taken_down").length,
-      comments: comments.countAll(),
+      comments: await comments.countAll(),
     };
     return view(c, "admin/dashboard", {
       counts,
-      actorRole: actorRole(c),
-      recentLog: log.recent(8),
+      actorRole: await actorRole(c),
+      recentLog: await log.recent(8),
       recentTakedowns: allKarya.filter((k) => k.status === "taken_down").slice(0, 5),
     });
   });
 
   // GET /admin/works — all works with status filter
-  app.get("/works", (c) => {
+  app.get("/works", async (c) => {
     const status = c.req.query("status") ?? "";
     const q = c.req.query("q")?.trim() ?? "";
     const filter = {
       status: status === "taken_down" || status === "published" ? status : undefined,
       q: q || undefined,
     };
-    const meta = pager(c, karya.countForAdmin(filter));
-    const rows = karya.listForAdminPage(filter, PER_PAGE, meta.offset);
+    const meta = pager(c, await karya.countForAdmin(filter));
+    const rows = await karya.listForAdminPage(filter, PER_PAGE, meta.offset);
     return view(c, "admin/works/index", {
       karya: rows,
       aktif: status,
@@ -127,13 +122,13 @@ export function adminController(db: Db) {
   });
 
   // GET /admin/works/:id — preview + moderation panel
-  app.get("/works/:id", (c) => {
-    const item = karya.findById(c.req.param("id")!);
+  app.get("/works/:id", async (c) => {
+    const item = await karya.findById(c.req.param("id")!);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
     }
-    const rows = withComposition([item], karya) as Array<
+    const rows = (await withComposition([item], karya)) as Array<
       Record<string, unknown> & { parts: Record<string, string>; like_count: number }
     >;
     const withComp = rows[0];
@@ -142,16 +137,16 @@ export function adminController(db: Db) {
       raw: item,
       reasonOptions: TAKEDOWN_REASONS,
       otherReason: OTHER_REASON,
-      author: users.findForAdmin(item.user_id),
-      history: log.forTarget("karya", item.id),
-      comments: comments.byKarya(item.id),
+      author: await users.findForAdmin(item.user_id),
+      history: await log.forTarget("karya", item.id),
+      comments: await comments.byKarya(item.id),
     });
   });
 
   // POST /admin/works/:id/takedown — soft delete with a reason
   app.post("/works/:id/takedown", async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
@@ -171,8 +166,8 @@ export function adminController(db: Db) {
       );
       return redirect(c, `/admin/works/${id}`);
     }
-    karya.takedown(id, c.get("userId") as string, reason);
-    log.log({
+    await karya.takedown(id, c.get("userId") as string, reason);
+    await log.log({
       adminId: c.get("userId") as string,
       action: "karya.takedown",
       targetType: "karya",
@@ -184,15 +179,15 @@ export function adminController(db: Db) {
   });
 
   // POST /admin/works/:id/restore — undo a takedown
-  app.post("/works/:id/restore", (c) => {
+  app.post("/works/:id/restore", async (c) => {
     const id = c.req.param("id")!;
-    const item = karya.findById(id);
+    const item = await karya.findById(id);
     if (!item) {
       flashError(c, "Work not found.");
       return redirect(c, "/admin/works");
     }
-    karya.restore(id);
-    log.log({
+    await karya.restore(id);
+    await log.log({
       adminId: c.get("userId") as string,
       action: "karya.restore",
       targetType: "karya",
@@ -203,49 +198,49 @@ export function adminController(db: Db) {
   });
 
   // GET /admin/users — all accounts with status filter
-  app.get("/users", (c) => {
+  app.get("/users", async (c) => {
     const status = c.req.query("status") ?? "";
     const q = c.req.query("q")?.trim() ?? "";
     const filter = {
       status: status === "active" || status === "suspended" ? (status as UserStatus) : undefined,
       q: q || undefined,
     };
-    const meta = pager(c, users.countForAdmin(filter));
-    const rows = users.listForAdminPage(filter, PER_PAGE, meta.offset);
+    const meta = pager(c, await users.countForAdmin(filter));
+    const rows = await users.listForAdminPage(filter, PER_PAGE, meta.offset);
     return view(c, "admin/users/index", {
       users: rows,
       aktif: status,
       q,
       meta,
-      actorRole: actorRole(c),
+      actorRole: await actorRole(c),
     });
   });
 
   // GET /admin/users/:id — account detail + moderation panel
-  app.get("/users/:id", (c) => {
-    const target = users.findForAdmin(c.req.param("id")!);
+  app.get("/users/:id", async (c) => {
+    const target = await users.findForAdmin(c.req.param("id")!);
     if (!target) {
       flashError(c, "User not found.");
       return redirect(c, "/admin/users");
     }
     return view(c, "admin/users/show", {
       target,
-      actorRole: actorRole(c),
+      actorRole: await actorRole(c),
       isSelf: target.id === c.get("userId"),
-      works: karya.listForAdmin().filter((k) => k.user_id === target.id),
-      history: log.forTarget("user", target.id),
+      works: (await karya.listForAdmin()).filter((k) => k.user_id === target.id),
+      history: await log.forTarget("user", target.id),
     });
   });
 
   // POST /admin/users/:id/suspend — deactivate + kill all sessions
   app.post("/users/:id/suspend", async (c) => {
     const id = c.req.param("id")!;
-    const target = users.findForAdmin(id);
+    const target = await users.findForAdmin(id);
     if (!target) {
       flashError(c, "User not found.");
       return redirect(c, "/admin/users");
     }
-    const allowed = canActOn(c, target);
+    const allowed = await canActOn(c, target);
     if (!allowed.ok) {
       flashError(c, allowed.message);
       return redirect(c, `/admin/users/${id}`);
@@ -256,10 +251,10 @@ export function adminController(db: Db) {
       flashError(c, "A reason is required to suspend an account.");
       return redirect(c, `/admin/users/${id}`);
     }
-    users.suspend(id, reason);
+    await users.suspend(id, reason);
     // Suspension is immediate: drop every session so no tab stays logged in.
-    db.sqlite!.query("DELETE FROM sessions WHERE user_id = ?").run(id);
-    log.log({
+    await db.driver.run("DELETE FROM sessions WHERE user_id = ?", [id]);
+    await log.log({
       adminId: c.get("userId") as string,
       action: "user.suspend",
       targetType: "user",
@@ -271,20 +266,20 @@ export function adminController(db: Db) {
   });
 
   // POST /admin/users/:id/reactivate
-  app.post("/users/:id/reactivate", (c) => {
+  app.post("/users/:id/reactivate", async (c) => {
     const id = c.req.param("id")!;
-    const target = users.findForAdmin(id);
+    const target = await users.findForAdmin(id);
     if (!target) {
       flashError(c, "User not found.");
       return redirect(c, "/admin/users");
     }
-    const allowed = canActOn(c, target);
+    const allowed = await canActOn(c, target);
     if (!allowed.ok) {
       flashError(c, allowed.message);
       return redirect(c, `/admin/users/${id}`);
     }
-    users.reactivate(id);
-    log.log({
+    await users.reactivate(id);
+    await log.log({
       adminId: c.get("userId") as string,
       action: "user.reactivate",
       targetType: "user",
@@ -297,7 +292,7 @@ export function adminController(db: Db) {
   // POST /admin/users/:id/role — superadmin only
   app.post("/users/:id/role", async (c) => {
     const id = c.req.param("id")!;
-    const target = users.findForAdmin(id);
+    const target = await users.findForAdmin(id);
     if (!target) {
       flashError(c, "User not found.");
       return redirect(c, "/admin/users");
@@ -306,7 +301,7 @@ export function adminController(db: Db) {
       flashError(c, "You cannot change your own role.");
       return redirect(c, `/admin/users/${id}`);
     }
-    if (actorRole(c) !== "superadmin") {
+    if ((await actorRole(c)) !== "superadmin") {
       flashError(c, "Only a superadmin can change roles.");
       return redirect(c, `/admin/users/${id}`);
     }
@@ -320,8 +315,8 @@ export function adminController(db: Db) {
       flashError(c, "Invalid role.");
       return redirect(c, `/admin/users/${id}`);
     }
-    users.setRole(id, role);
-    log.log({
+    await users.setRole(id, role);
+    await log.log({
       adminId: c.get("userId") as string,
       action: role === "admin" ? "user.promote" : "user.demote",
       targetType: "user",
@@ -335,22 +330,22 @@ export function adminController(db: Db) {
   });
 
   // GET /admin/log — audit trail (paginated, filter by admin & action)
-  app.get("/log", (c) => {
+  app.get("/log", async (c) => {
     const adminFilter = c.req.query("admin") ?? "";
     const action = c.req.query("action") ?? "";
     const filter = {
       admin: adminFilter || undefined,
       action: action || undefined,
     };
-    const meta = pager(c, log.count(filter));
-    const entries = log.list(filter, PER_PAGE, meta.offset);
+    const meta = pager(c, await log.count(filter));
+    const entries = await log.list(filter, PER_PAGE, meta.offset);
     return view(c, "admin/log", {
       entries,
       meta,
       aktifAdmin: adminFilter,
       aktifAction: action,
-      adminOptions: log.adminOptions(),
-      actionOptions: log.actionOptions(),
+      adminOptions: await log.adminOptions(),
+      actionOptions: await log.actionOptions(),
     });
   });
 

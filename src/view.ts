@@ -1,18 +1,30 @@
-import { Eta } from "eta";
-import path from "path";
-import { env } from "bun";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import type { Context } from "hono";
 import type { PublicUser } from "./models/user.model";
 
-/** Eta instance — template engine (Blade/EJS-like). Views in `views/`. */
-const eta = new Eta({
-  views: path.join(import.meta.dir, "..", "views"),
-  defaultExtension: ".eta.html",
-  // Cache compiled templates in production only; dev keeps hot-reload behaviour.
-  cache: env.NODE_ENV === "production",
-  autoEscape: true,
-});
+/**
+ * Renderer di-inject saat boot supaya file ini tetap netral platform:
+ * - server/Docker → Eta dengan filesystem (`views/*.eta.html`, hot reload)
+ * - Cloudflare Workers → Eta core + template yang sudah di-inline saat build
+ */
+export interface TemplateEngine {
+  render(name: string, data: Record<string, unknown>): string;
+}
+
+let current: TemplateEngine | null = null;
+
+export function configureViews(engine: TemplateEngine): void {
+  current = engine;
+}
+
+function engine(): TemplateEngine {
+  if (!current) {
+    throw new Error(
+      "View engine belum dikonfigurasi — panggil configureViews() saat boot (lihat src/index.ts / src/worker.ts)."
+    );
+  }
+  return current;
+}
 
 export type Flash = { type: "success" | "error"; message: string } | null;
 
@@ -34,7 +46,7 @@ export function view(
   const user = c.get("user");
   const flash = c.get("flash");
   return c.html(
-    eta.render(template, {
+    engine().render(template, {
       user,
       flash,
       path: c.req.path,
@@ -50,7 +62,7 @@ export function view(
  * server still answers with HTML. Nothing here is JSON.
  */
 export function renderFragment(template: string, data: Record<string, unknown> = {}) {
-  return eta.render(template, data);
+  return engine().render(template, data);
 }
 
 /** Redirect (PRG — Post/Redirect/Get). */

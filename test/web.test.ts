@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, unlinkSync } from "fs";
+import path from "path";
+import { Eta } from "eta";
+import { serveStatic } from "hono/bun";
 import { createApp } from "../src/app";
-import type { Db } from "../src/db";
+import { BunPasswords } from "../src/platform/passwords-bun";
+import { DiskStorage } from "../src/platform/storage-disk";
+import { configureRuntime, type Db } from "../src/runtime";
+import { configureViews } from "../src/view";
 import {
+  CSRF_ORIGIN,
   createTestApp,
   createTestDb,
   cookieFrom,
@@ -10,6 +17,37 @@ import {
   formPostHeaders,
   registerUser,
 } from "./helpers";
+
+/**
+ * App + driver yang sama, supaya test bisa memeriksa isi DB tempat app
+ * berjalan (mis. sisa baris setelah delete).
+ */
+async function createAppWithDb() {
+  const driver = await createTestDb();
+  configureRuntime({ storage: new DiskStorage("uploads"), passwords: new BunPasswords() });
+  configureViews(
+    new Eta({
+      views: path.join(import.meta.dir, "..", "views"),
+      defaultExtension: ".eta.html",
+      autoEscape: true,
+    })
+  );
+  const db: Db = { driver, kind: "sqlite" };
+  const app = createApp(db, {
+    csrfOrigin: CSRF_ORIGIN,
+    assets: (hono) => {
+      hono.use(
+        "/uploads/*",
+        serveStatic({
+          root: "./",
+          rewriteRequestPath: (p) => p.replace(/^\/uploads/, "uploads"),
+        })
+      );
+      hono.use("*", serveStatic({ root: "./public" }));
+    },
+  });
+  return { app, driver, db };
+}
 
 const PNG_BODY = "fakepng";
 const PNG = new File([PNG_BODY], "part.png", { type: "image/png" });
@@ -34,7 +72,7 @@ async function uploadPart(
 
 describe("Web — health & homepage", () => {
   test("GET / → 200, explore page renders", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/");
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -44,7 +82,7 @@ describe("Web — health & homepage", () => {
   });
 
   test("GET /health → driver sqlite", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/health");
     expect(((await res.json()) as { driver: string }).driver).toBe("sqlite");
   });
@@ -52,7 +90,7 @@ describe("Web — health & homepage", () => {
 
 describe("Web — auth", () => {
   test("GET /studio/login → form renders", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/login");
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -61,14 +99,14 @@ describe("Web — auth", () => {
   });
 
   test("GET /studio/register → form renders", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/register");
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('action="/studio/register"');
   });
 
   test("POST /studio/register → 302 /studio + session cookie", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/register", {
       method: "POST",
       headers: formPostHeaders,
@@ -93,7 +131,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/register duplicate username → re-render with error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const body = new URLSearchParams({ username: "admin", password: "rahasia123" }).toString();
     await app.request("/studio/register", { method: "POST", headers: formPostHeaders, body });
 
@@ -107,7 +145,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/register short password → error, no redirect", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/register", {
       method: "POST",
       headers: formPostHeaders,
@@ -118,7 +156,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/register unsafe username → rejected (URL-safe charset only)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     for (const bad of ["admin/", "admin profile", "Admin", "#user", "..", "ab", "a".repeat(21)]) {
       const res = await app.request("/studio/register", {
         method: "POST",
@@ -131,7 +169,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/register duplicate differs only by case → rejected", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     await registerUser(app, "admin");
 
     const res = await app.request("/studio/register", {
@@ -148,7 +186,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/login wrong password → re-render with error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     await registerUser(app);
 
     const res = await app.request("/studio/login", {
@@ -161,7 +199,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/login correct → 302 + cookie", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     await registerUser(app);
 
     const res = await app.request("/studio/login", {
@@ -175,7 +213,7 @@ describe("Web — auth", () => {
   });
 
   test("logged in → GET /studio/login redirects to /studio", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/login", { headers: { cookie } });
@@ -184,7 +222,7 @@ describe("Web — auth", () => {
   });
 
   test("POST /studio/logout → 302 /, session removed", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const logout = await app.request("/studio/logout", {
@@ -204,7 +242,7 @@ describe("Web — auth", () => {
 
 describe("Web — /admin prefix", () => {
   test("guest GET /admin → redirected to login (redirect back, not a 403)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
       const res = await app.request(path);
       expect(res.status).toBe(302);
@@ -216,7 +254,7 @@ describe("Web — /admin prefix", () => {
   });
 
   test("the old /admin → /studio compat redirect is gone (prefix reclaimed)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     // /admin/profil no longer 301s to /studio/settings; it is an admin-only 302.
     const res = await app.request("/admin/profil");
     expect(res.status).toBe(302);
@@ -228,7 +266,7 @@ describe("Web — /admin prefix", () => {
 
 describe("Web — karya (auth)", () => {
   test("GET /studio & /studio/publications without login → 302 /studio/login", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     // "/studio" is the default landing, so it does not need a `next` round-trip.
     for (const [path, login] of [
       ["/studio", "/studio/login"],
@@ -241,14 +279,14 @@ describe("Web — karya (auth)", () => {
   });
 
   test("legacy GET /studio/karya → 301 /studio/publications", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/karya");
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe("/studio/publications");
   });
 
   test("dashboard → stats + continue-working; publications → create form + all works", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -289,7 +327,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("full flow: create karya → upload parts → homepage card → customizer → like → delete", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     // Create karya
@@ -374,7 +412,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("upload non-image part → flash error, no save", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -396,7 +434,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("upload over body limit → flash error, no save", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -427,7 +465,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("upload part without file → flash error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -449,7 +487,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("owner guard: other user cannot delete parts", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie1 = await registerUser(app, "owner1");
     const cookie2 = await registerUser(app, "owner2");
 
@@ -483,7 +521,7 @@ describe("Web — karya (auth)", () => {
   });
 
   test("invalid part category → flash error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -525,7 +563,7 @@ describe("Web — karya 3D", () => {
   }
 
   test("create 3D work → redirect to 3D asset page; parts page redirects back", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const { res, loc, karyaId } = await create3d(app, cookie);
 
@@ -542,7 +580,7 @@ describe("Web — karya 3D", () => {
   });
 
   test("create 2D work → redirect to parts page; 3D page redirects back", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/publications", {
@@ -560,7 +598,7 @@ describe("Web — karya 3D", () => {
   });
 
   test("upload 3D asset → listed, public page, delete removes file", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const { loc, karyaId } = await create3d(app, cookie);
 
@@ -618,7 +656,7 @@ describe("Web — karya 3D", () => {
   });
 
   test("upload multiple 3D assets in one submit → all listed", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const { loc, karyaId } = await create3d(app, cookie);
 
@@ -652,7 +690,7 @@ describe("Web — karya 3D", () => {
   });
 
   test("upload non-3D file → flash error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const { loc, karyaId } = await create3d(app, cookie);
 
@@ -673,7 +711,7 @@ describe("Web — karya 3D", () => {
   });
 
   test("owner guard: other user cannot open 3D page", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie1 = await registerUser(app, "owner1");
     const cookie2 = await registerUser(app, "owner2");
     const { loc } = await create3d(app, cookie1);
@@ -686,14 +724,14 @@ describe("Web — karya 3D", () => {
 
 describe("Web — public pages", () => {
   test("GET /karya/:id not found → redirect /", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/karya/id-ngasal");
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/");
   });
 
   test("GET /karya/:id without login → like shows sign-in link", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -709,7 +747,7 @@ describe("Web — public pages", () => {
   });
 
   test("like state: liked karya shows 'Liked' button for that user only", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -750,7 +788,7 @@ describe("Web — public pages", () => {
   });
 
   test("GET /profil/:username → 200 with works; unknown → redirect /", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -779,7 +817,7 @@ describe("Web — public pages", () => {
   });
 
   test("profile card shows author + real like count (byUser join)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const author = await registerUser(app, "author1");
     const fan = await registerUser(app, "fan1");
 
@@ -809,7 +847,7 @@ describe("Web — public pages", () => {
   });
 
   test("follow user → feed shows their works; unfollow removes them", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const author = await registerUser(app, "follow-author");
     const fan = await registerUser(app, "follow-fan");
 
@@ -867,7 +905,7 @@ describe("Web — public pages", () => {
   });
 
   test("legacy Indonesian slugs still work (redirect-free normalisation)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -908,7 +946,7 @@ describe("Web — public pages", () => {
   });
 
   test("homepage category filter", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const mk = (judul: string, kategori: string) =>
@@ -930,7 +968,7 @@ describe("Web — public pages", () => {
   });
 
   test("POST /studio/publications with invalid kategori falls back to 'other'", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/publications", {
@@ -952,7 +990,7 @@ describe("Web — public pages", () => {
 
 describe("Web — edit karya", () => {
   test("owner edits title/description/category", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -980,7 +1018,7 @@ describe("Web — edit karya", () => {
   });
 
   test("edit without title → flash error, unchanged", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -1002,7 +1040,7 @@ describe("Web — edit karya", () => {
   });
 
   test("owner guard: other user cannot edit", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie1 = await registerUser(app, "owner1");
     const cookie2 = await registerUser(app, "owner2");
 
@@ -1029,7 +1067,7 @@ describe("Web — edit karya", () => {
 
 describe("Web — search & sort", () => {
   test("search filters by title; sort popular orders by likes", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const mk = (judul: string) =>
@@ -1059,7 +1097,7 @@ describe("Web — search & sort", () => {
 
 describe("Web — file cleanup", () => {
   test("uploaded files are removed when karya is deleted", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const create = await app.request("/studio/publications", {
@@ -1107,7 +1145,7 @@ describe("Web — regression (bug #16 coverage)", () => {
   // Each test below documents a coverage gap found in #16. They are skipped because
   // the underlying bug is owned by another developer — flip to `test(` once fixed.
   test("bug #3: homepage & profile card points at /uploads/<file>, never /uploads/uploads/", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const { karyaId, file } = await seedKarya(app, cookie, "Kartu");
 
@@ -1126,7 +1164,7 @@ describe("Web — regression (bug #16 coverage)", () => {
   });
 
   test.skip("bug #2: owner of karya A cannot delete a part belonging to karya B", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const attacker = await registerUser(app, "attacker");
     const victim = await registerUser(app, "victim");
 
@@ -1153,7 +1191,7 @@ describe("Web — regression (bug #16 coverage)", () => {
   });
 
   test.skip("bug #1: upload extension comes from MIME, not filename", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const before = new Set(readdirSync("uploads"));
 
@@ -1180,9 +1218,7 @@ describe("Web — regression (bug #16 coverage)", () => {
   });
 
   test.skip("bug #4: deleting a karya removes its parts and likes rows", async () => {
-    const sqlite = createTestDb();
-    const db: Db = { driver: "sqlite", sqlite, supabase: null };
-    const app = createApp(db);
+    const { app, driver } = await createAppWithDb();
 
     const cookie = await registerUser(app);
     const { karyaId } = await seedKarya(app, cookie, "Orphan");
@@ -1197,8 +1233,8 @@ describe("Web — regression (bug #16 coverage)", () => {
       headers: { cookie, ...formHeaders },
     });
 
-    const parts = (sqlite.query("SELECT COUNT(*) AS n FROM karya_parts WHERE karya_id = ?").get(karyaId) as { n: number }).n;
-    const likes = (sqlite.query("SELECT COUNT(*) AS n FROM likes WHERE karya_id = ?").get(karyaId) as { n: number }).n;
+    const parts = ((await driver.get("SELECT COUNT(*) AS n FROM karya_parts WHERE karya_id = ?", [karyaId])) as { n: number }).n;
+    const likes = ((await driver.get("SELECT COUNT(*) AS n FROM likes WHERE karya_id = ?", [karyaId])) as { n: number }).n;
     expect(parts).toBe(0);
     expect(likes).toBe(0);
   });
@@ -1206,14 +1242,14 @@ describe("Web — regression (bug #16 coverage)", () => {
 
 describe("Web — settings", () => {
   test("legacy GET /studio/profil → 301 /studio/settings", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/profil");
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe("/studio/settings");
   });
 
   test("GET /studio/settings without login → 302 /studio/login", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const res = await app.request("/studio/settings");
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
@@ -1222,7 +1258,7 @@ describe("Web — settings", () => {
   });
 
   test("GET /studio/settings → renders profile, public page & account sections", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const res = await app.request("/studio/settings", { headers: { cookie } });
     expect(res.status).toBe(200);
@@ -1241,7 +1277,7 @@ describe("Web — settings", () => {
   });
 
   test("POST /studio/settings updates full name & bio", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/settings", {
@@ -1258,7 +1294,7 @@ describe("Web — settings", () => {
   });
 
   test("POST /studio/settings bio too long → flash error, unchanged", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/settings", {
@@ -1279,7 +1315,7 @@ describe("Web — settings", () => {
   });
 
   test("upload avatar → shown on profile; replace removes old file", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const upload = async (name: string) => {
@@ -1319,7 +1355,7 @@ describe("Web — settings", () => {
   });
 
   test("upload non-image avatar → flash error", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const form = new FormData();
@@ -1354,7 +1390,7 @@ describe("Web — komentar karya", () => {
   }
 
   test("guest sees sign-in prompt, no comment form", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const karyaId = await seedKarya(app, cookie);
 
@@ -1364,7 +1400,7 @@ describe("Web — komentar karya", () => {
   });
 
   test("logged in posts comment → appears with username", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const karyaId = await seedKarya(app, cookie);
 
@@ -1383,7 +1419,7 @@ describe("Web — komentar karya", () => {
   });
 
   test("empty comment → flash error, not created", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const karyaId = await seedKarya(app, cookie);
 
@@ -1404,7 +1440,7 @@ describe("Web — komentar karya", () => {
   });
 
   test("author deletes own comment", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
     const karyaId = await seedKarya(app, cookie);
 
@@ -1427,7 +1463,7 @@ describe("Web — komentar karya", () => {
   });
 
   test("karya owner can delete another user's comment; stranger cannot", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const owner = await registerUser(app, "owner");
     const commenter = await registerUser(app, "commenter");
     const stranger = await registerUser(app, "stranger");
@@ -1458,9 +1494,7 @@ describe("Web — komentar karya", () => {
   });
 
   test("deleting karya removes its comments", async () => {
-    const sqlite = createTestDb();
-    const db: Db = { driver: "sqlite", sqlite, supabase: null };
-    const app = createApp(db);
+    const { app, driver } = await createAppWithDb();
     const cookie = await registerUser(app);
     const karyaId = await seedKarya(app, cookie);
 
@@ -1475,13 +1509,13 @@ describe("Web — komentar karya", () => {
       headers: { cookie, ...formHeaders },
     });
 
-    const n = (sqlite.query("SELECT COUNT(*) AS n FROM comments WHERE karya_id = ?").get(karyaId) as { n: number }).n;
+    const n = ((await driver.get("SELECT COUNT(*) AS n FROM comments WHERE karya_id = ?", [karyaId])) as { n: number }).n;
     expect(n).toBe(0);
   });
 });
 describe("Web — create work lives on its own page", () => {
   test("GET /studio/publications/new → form page, requires auth", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
 
     // guest is redirected to login, not shown a form
     const guest = await app.request("/studio/publications/new");
@@ -1503,7 +1537,7 @@ describe("Web — create work lives on its own page", () => {
   });
 
   test("create → straight to the work's own page", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/publications", {
@@ -1531,7 +1565,7 @@ describe("Web — create work lives on its own page", () => {
   });
 
   test("empty title bounces back to the form page, not the list", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app);
 
     const res = await app.request("/studio/publications", {

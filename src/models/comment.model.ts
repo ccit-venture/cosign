@@ -1,5 +1,4 @@
-import { randomUUID } from "crypto";
-import type { Database } from "bun:sqlite";
+import type { SqlDriver } from "../data/types";
 
 export type Comment = {
   id: string;
@@ -16,48 +15,50 @@ export type CommentWithAuthor = Comment & {
 
 /** Model: comments table — discussion on a karya. */
 export class CommentModel {
-  constructor(private db: Database) {}
+  constructor(private db: SqlDriver) {}
 
   /** List comments of one karya (oldest first) with author info. */
   /** Total comments (admin dashboard). */
-  countAll(): number {
-    const row = this.db.query("SELECT COUNT(*) AS n FROM comments").get() as { n: number };
-    return row.n;
+  async countAll(): Promise<number> {
+    const row = await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM comments");
+    return row?.n ?? 0;
   }
 
-  byKarya(karyaId: string): CommentWithAuthor[] {
-    return this.db
-      .query(
-        `SELECT c.*, u.username, u.avatar_path
+  async byKarya(karyaId: string): Promise<CommentWithAuthor[]> {
+    return await this.db.all<CommentWithAuthor>(
+      `SELECT c.*, u.username, u.avatar_path
          FROM comments c
          JOIN users u ON u.id = c.user_id
          WHERE c.karya_id = ?
-         ORDER BY c.created_at ASC, c.id ASC`
-      )
-      .all(karyaId) as CommentWithAuthor[];
+         ORDER BY c.created_at ASC, c.id ASC`,
+      [karyaId]
+    );
   }
 
   /** Add a comment, return id. */
-  create(karyaId: string, userId: string, body: string): string {
-    const id = randomUUID();
-    this.db
-      .query("INSERT INTO comments (id, karya_id, user_id, body) VALUES (?, ?, ?, ?)")
-      .run(id, karyaId, userId, body);
+  async create(karyaId: string, userId: string, body: string): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db.run("INSERT INTO comments (id, karya_id, user_id, body) VALUES (?, ?, ?, ?)", [
+      id,
+      karyaId,
+      userId,
+      body,
+    ]);
     return id;
   }
 
   /** Find one comment (for delete permission check). */
-  findById(id: string): Comment | null {
-    return this.db.query("SELECT * FROM comments WHERE id = ?").get(id) as Comment | null;
+  async findById(id: string): Promise<Comment | null> {
+    return await this.db.get<Comment>("SELECT * FROM comments WHERE id = ?", [id]);
   }
 
   /** Delete one comment. */
-  delete(id: string) {
-    this.db.query("DELETE FROM comments WHERE id = ?").run(id);
+  async delete(id: string): Promise<void> {
+    await this.db.run("DELETE FROM comments WHERE id = ?", [id]);
   }
 
   /** Delete every comment on a karya (when the karya is deleted). */
-  deleteByKarya(karyaId: string) {
-    this.db.query("DELETE FROM comments WHERE karya_id = ?").run(karyaId);
+  async deleteByKarya(karyaId: string): Promise<void> {
+    await this.db.run("DELETE FROM comments WHERE karya_id = ?", [karyaId]);
   }
 }

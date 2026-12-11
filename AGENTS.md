@@ -43,11 +43,20 @@ Repositori ini publik (open source) di `ccit-venture/cosign`. Perhatikan:
 
 ```
 src/
-├── index.ts                # entry: server Bun (port 3000). JANGAN taruh logika bisnis di sini
-├── app.ts                  # createApp(db): middleware (logger, secureHeaders, csrf) + static
-├── db.ts                   # initDb() (sqlite | supabase) + migrate()
-│                           #   tabel: users, sessions, karya, karya_parts, likes, follows
-├── view.ts                 # setup Eta + helper view()/redirect()/flash*. Analog view() Laravel
+├── index.ts                # entry server Bun (3000). JANGAN taruh logika bisnis di sini
+├── worker.ts               # entry Cloudflare Workers (D1 + R2 + assets binding)
+├── app.ts                  # createApp(db, {csrfOrigin, assets}) — netral platform
+├── runtime.ts              # tipe Db {driver, kind} + storage/password aktif
+├── data/                   # DATA LAYER — semua async
+│   ├── types.ts            #   kontrak SqlDriver (all/get/run/exec/withTransaction)
+│   ├── bun-sqlite.ts       #   driver bun:sqlite (server/Docker/test)
+│   ├── d1.ts               #   driver Cloudflare D1
+│   ├── schema.ts           #   SCHEMA_SQL (sumber tunggal, juga untuk D1)
+│   └── migrate.ts          #   migrasi idempoten (PRAGMA-guarded, backfill slot)
+├── platform/               # adapter runtime
+│   ├── storage.ts/-disk.ts/-r2.ts   # media: disk vs R2
+│   └── passwords.ts/-bun.ts/-webcrypto.ts  # argon2id vs PBKDF2
+├── view.ts                 # renderer Eta di-inject + view()/redirect()/flash*. Analog Laravel
 ├── composition.ts          # latestParts / partsByCategory / withComposition (layered cards)
 ├── models/                 # MODEL — query SQL. Satu class per tabel/domain
 │   ├── user.model.ts       #   users (auth)
@@ -162,11 +171,12 @@ test/                       # unit test
 - `redirectIfAuthenticated(db)` untuk halaman guest (login/register) —
   redirect ke `/studio` (dashboard).
 - `injectLocals(db)` dipasang sekali di `web.ts` — resolve `it.user` + `it.flash`.
-- Session cookie `sid` (httpOnly, 7 hari). Password wajib `Bun.password`
-  (argon2).
-- **DB driver env-driven** (`src/db.ts`): `DB_DRIVER=sqlite` (default) atau
-  `supabase`. Mode supabase **belum diimplementasikan** — controller mengecek
-  `if (!db.sqlite)` lalu return `501`. JANGAN hapus guard ini.
+- Session cookie `sid` (httpOnly, 7 hari; `secure` otomatis bila request HTTPS).
+  Password lewat facade `src/passwords.ts` (argon2id di server, PBKDF2 di
+  Workers) — JANGAN panggil `Bun.password` langsung di luar adapter.
+- **Dua runtime**: server (`DB_DRIVER=sqlite`, `src/index.ts`) dan Cloudflare
+  Workers (D1, `src/worker.ts`). Driver Supabase sudah **dihapus** — jangan
+  menambahkan guard `if (!db.sqlite)` model lama.
 - **Admin**: `/admin/*` dijaga `requireAdmin(db)` — guest → `302 /studio/login`,
   member → `403`. Aksi moderasi: `karya.takedown` (soft delete, ada alasan),
   `user.suspend` (sesi dihapus, karya ikut disembunyikan). Semua aksi dicatat di
@@ -184,14 +194,24 @@ bun run dev        # terminal 1: server http://localhost:3000 (hot reload)
 bun run dev:css    # terminal 2: compile Tailwind (watch)
 ```
 
+Cloudflare Workers (D1 + R2):
+
+```bash
+cp .dev.vars.example .dev.vars   # CSRF_ORIGIN=http://localhost:8787
+bun run d1:migrate:local
+bun run worker:dev               # http://localhost:8787
+```
+
 ## Menjalankan Test
 
 ```bash
-bun test
+bun test          # sudah termasuk `bun run views:build` lebih dulu
 ```
 
 DB test memakai SQLite **in-memory** (`:memory:` di `test/helpers.ts`) — tidak
-menyentuh `data/app.db`. Request test form POST wajib menyertakan header
+menyentuh `data/app.db`. `createWorkerTestApp()` di helpers yang sama menjalankan
+alur yang sama lewat jalur Worker (D1 tiruan + R2 memori + PBKDF2) untuk menjaga
+kedua runtime tetap kompatibel. Request test form POST wajib menyertakan header
 `origin: http://localhost:3000` (csrf) — lihat `formHeaders` di
 `test/helpers.ts`. Upload test memakai `FormData` + `File`; file hasil test
 dibersihkan (hapus karya/part = file ikut terhapus).
@@ -227,8 +247,19 @@ dibersihkan (hapus karya/part = file ikut terhapus).
   `karya-card` layer.
 - **Mengedit `public/style.css` langsung** — itu hasil compile Tailwind. Ubah
   `src/styles/input.css` lalu `bun run build:css`.
-- **Menghapus guard `if (!db.sqlite)`** di controller — memecah mode
-  sqlite-first.
+- **Memanggil method model tanpa `await`** — semua method model async
+  (`SqlDriver`). Handler yang memanggilnya juga harus `async`; lupa `await`
+  membuat Promise bocor ke view/`if`.
+- **Memakai `bun:sqlite`, `fs`, `path`, `Bun.write`, atau `Bun.password` di
+  kode bersama** (`src/models`, `src/controllers`, `src/middleware`,
+  `src/app.ts`, `src/view.ts`, `src/composition.ts`) — modul itu ikut dibundel
+  ke Worker. Gunakan `db.driver`, `putUploadFile/removeUpload/uploadExists`,
+  dan `hashPassword/verifyPassword`.
+- **Mengedit `src/views.generated.ts` atau `migrations/d1/*.sql`** — keduanya
+  hasil generate (`bun run views:build`, `bun run d1:migration:build`). Ubah
+  `views/` atau `src/data/schema.ts` lalu regenerate.
+- **Menambah kolom tanpa memperbarui `src/data/schema.ts`** — server memakai
+  migrasi idempoten, tapi D1 hanya dapat perubahan lewat migration file.
 - **POST tanpa Origin header di test** — kena 403 csrf.
 - **Commit file `.env` / `data/` / `uploads/`** — sudah di-ignore, jangan
   di-add paksa (`git add -f`).

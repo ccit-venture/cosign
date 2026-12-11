@@ -8,11 +8,50 @@ import {
   registerUser,
 } from "./helpers";
 import { UserModel } from "../src/models/user.model";
+import path from "path";
+import { Eta } from "eta";
+import { serveStatic } from "hono/bun";
+import { CSRF_ORIGIN } from "./helpers";
 import { createApp } from "../src/app";
+import { BunPasswords } from "../src/platform/passwords-bun";
+import { DiskStorage } from "../src/platform/storage-disk";
+import { configureRuntime, type Db } from "../src/runtime";
+import { configureViews } from "../src/view";
+
+/**
+ * App + driver yang sama, supaya test bisa memeriksa (atau menyiapkan) data
+ * langsung di DB tempat app berjalan.
+ */
+async function createAppWithDb() {
+  const driver = await createTestDb();
+  configureRuntime({ storage: new DiskStorage("uploads"), passwords: new BunPasswords() });
+  configureViews(
+    new Eta({
+      views: path.join(import.meta.dir, "..", "views"),
+      defaultExtension: ".eta.html",
+      autoEscape: true,
+    })
+  );
+  const db: Db = { driver, kind: "sqlite" };
+  const app = createApp(db, {
+    csrfOrigin: CSRF_ORIGIN,
+    assets: (hono) => {
+      hono.use(
+        "/uploads/*",
+        serveStatic({
+          root: "./",
+          rewriteRequestPath: (p) => p.replace(/^\/uploads/, "uploads"),
+        })
+      );
+      hono.use("*", serveStatic({ root: "./public" }));
+    },
+  });
+  return { app, driver, db };
+}
 
 describe("Admin — access control", () => {
   test("guest → 302 /studio/login for every admin page", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
       const res = await app.request(path);
       expect(res.status).toBe(302);
@@ -23,7 +62,7 @@ describe("Admin — access control", () => {
   });
 
   test("member → 403 (never a silent redirect)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     const cookie = await registerUser(app, "member1");
 
     for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
@@ -34,13 +73,12 @@ describe("Admin — access control", () => {
 
   test("admin → 200 on every admin page", async () => {
     // Build app + DB by hand so we can promote the admin in the same DB.
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const cookie = await registerUser(app, "boss");
-    const id = users.idByUsername("boss")!;
-    users.setRole(id, "admin");
+    const id = (await users.idByUsername("boss"))!;
+    await users.setRole(id, "admin");
 
     for (const path of ["/admin", "/admin/works", "/admin/users", "/admin/log"]) {
       const res = await app.request(path, { headers: { cookie } });
@@ -56,11 +94,10 @@ describe("Admin — access control", () => {
 
 describe("Admin — login round-trip", () => {
   test("login form carries next and lands back on /admin", async () => {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
     await registerUser(app, "boss");
-    users.setRole(users.idByUsername("boss")!, "admin");
+    await users.setRole((await users.idByUsername("boss"))!, "admin");
 
     // Guest hits /admin → login URL remembers the target
     const guard = await app.request("/admin/works");
@@ -87,7 +124,7 @@ describe("Admin — login round-trip", () => {
   });
 
   test("off-site next values are ignored (no open redirect)", async () => {
-    const app = createTestApp();
+    const app = await createTestApp();
     await registerUser(app, "boss");
 
     for (const evil of ["//evil.com", "https://evil.com", "/\\evil.com"]) {
@@ -106,11 +143,10 @@ describe("Admin — login round-trip", () => {
   });
 
   test("already-logged-in admin opening /studio/login?next=/admin goes straight there", async () => {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
     const cookie = await registerUser(app, "boss");
-    users.setRole(users.idByUsername("boss")!, "admin");
+    await users.setRole((await users.idByUsername("boss"))!, "admin");
 
     const res = await app.request("/studio/login?next=%2Fadmin", { headers: { cookie } });
     expect(res.status).toBe(302);
@@ -118,9 +154,8 @@ describe("Admin — login round-trip", () => {
   });
 
   test("studio shows an Admin panel shortcut for admins AND superadmins", async () => {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const cookie = await registerUser(app, "member1");
     const asMember = await (await app.request("/studio", { headers: { cookie } })).text();
@@ -128,7 +163,7 @@ describe("Admin — login round-trip", () => {
 
     // Both privileged roles must see the shortcut (regression: superadmin was missed).
     for (const role of ["admin", "superadmin"] as const) {
-      users.setRole(users.idByUsername("member1")!, role);
+      await users.setRole((await users.idByUsername("member1"))!, role);
       const html = await (await app.request("/studio", { headers: { cookie } })).text();
       expect(html).toContain('href="/admin"');
       expect(html).toContain("Admin panel");
@@ -139,20 +174,19 @@ describe("Admin — login round-trip", () => {
 describe("Superadmin — the highest role", () => {
   /** boss = superadmin, mid = admin, plain = member. */
   async function fixture() {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const superCookie = await registerUser(app, "boss");
-    const superId = users.idByUsername("boss")!;
-    users.setRole(superId, "superadmin");
+    const superId = (await users.idByUsername("boss"))!;
+    await users.setRole(superId, "superadmin");
 
     const adminCookie = await registerUser(app, "mid");
-    const adminId = users.idByUsername("mid")!;
-    users.setRole(adminId, "admin");
+    const adminId = (await users.idByUsername("mid"))!;
+    await users.setRole(adminId, "admin");
 
     const memberCookie = await registerUser(app, "plain");
-    const memberId = users.idByUsername("plain")!;
+    const memberId = (await users.idByUsername("plain"))!;
 
     return { app, users, superCookie, superId, adminCookie, adminId, memberCookie, memberId };
   }
@@ -166,8 +200,8 @@ describe("Superadmin — the highest role", () => {
     const { app, users, adminCookie, superId } = await fixture();
     const otherAdmin = await registerUser(app, "mid2");
     void otherAdmin;
-    const otherId = users.idByUsername("mid2")!;
-    users.setRole(otherId, "admin");
+    const otherId = (await users.idByUsername("mid2"))!;
+    await users.setRole(otherId, "admin");
 
     // demote attempt
     await app.request(`/admin/users/${otherId}/role`, {
@@ -175,7 +209,7 @@ describe("Superadmin — the highest role", () => {
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ role: "member" }).toString(),
     });
-    expect(users.roleOf(otherId)).toBe("admin");
+    expect((await users.roleOf(otherId))).toBe("admin");
 
     // suspend attempt
     await app.request(`/admin/users/${otherId}/suspend`, {
@@ -183,7 +217,7 @@ describe("Superadmin — the highest role", () => {
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "power trip" }).toString(),
     });
-    expect(users.findAccess(otherId)!.status).toBe("active");
+    expect((await users.findAccess(otherId))!.status).toBe("active");
 
     // and certainly not the superadmin
     await app.request(`/admin/users/${superId}/suspend`, {
@@ -191,7 +225,7 @@ describe("Superadmin — the highest role", () => {
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "coup" }).toString(),
     });
-    expect(users.findAccess(superId)!.status).toBe("active");
+    expect((await users.findAccess(superId))!.status).toBe("active");
   });
 
   test("superadmin can promote and demote an admin", async () => {
@@ -202,14 +236,14 @@ describe("Superadmin — the highest role", () => {
       headers: { cookie: superCookie, ...formPostHeaders },
       body: new URLSearchParams({ role: "admin" }).toString(),
     });
-    expect(users.roleOf(memberId)).toBe("admin");
+    expect((await users.roleOf(memberId))).toBe("admin");
 
     await app.request(`/admin/users/${memberId}/role`, {
       method: "POST",
       headers: { cookie: superCookie, ...formPostHeaders },
       body: new URLSearchParams({ role: "member" }).toString(),
     });
-    expect(users.roleOf(memberId)).toBe("member");
+    expect((await users.roleOf(memberId))).toBe("member");
   });
 
   test("nobody can touch a superadmin account from the panel", async () => {
@@ -221,8 +255,8 @@ describe("Superadmin — the highest role", () => {
       body: new URLSearchParams({ reason: "self harm" }).toString(),
     });
     expect(suspend.status).toBe(302);
-    expect(users.findAccess(superId)!.status).toBe("active");
-    expect(users.roleOf(superId)).toBe("superadmin");
+    expect((await users.findAccess(superId))!.status).toBe("active");
+    expect((await users.roleOf(superId))).toBe("superadmin");
   });
 
   test("superadmin cannot demote themselves", async () => {
@@ -232,7 +266,7 @@ describe("Superadmin — the highest role", () => {
       headers: { cookie: superCookie, ...formPostHeaders },
       body: new URLSearchParams({ role: "member" }).toString(),
     });
-    expect(users.roleOf(superId)).toBe("superadmin");
+    expect((await users.roleOf(superId))).toBe("superadmin");
   });
 
   test("UI hides the role form from plain admins", async () => {
@@ -259,15 +293,14 @@ describe("Superadmin — the highest role", () => {
 describe("Admin — takedown & restore", () => {
   /** Shared fixture: an admin, an author, one published work. */
   async function fixture() {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const adminCookie = await registerUser(app, "boss");
-    users.setRole(users.idByUsername("boss")!, "admin");
+    await users.setRole((await users.idByUsername("boss"))!, "admin");
 
     const authorCookie = await registerUser(app, "author");
-    const authorId = users.idByUsername("author")!;
+    const authorId = (await users.idByUsername("author"))!;
 
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -276,7 +309,7 @@ describe("Admin — takedown & restore", () => {
     });
     const karyaId = create.headers.get("location")!.split("/").pop()!;
 
-    return { app, sqlite, users, adminCookie, authorCookie, authorId, karyaId };
+    return { app, driver, users, adminCookie, authorCookie, authorId, karyaId };
   }
 
   test("takedown hides the work from explore, profile and public page", async () => {
@@ -423,15 +456,14 @@ describe("Admin — takedown & restore", () => {
 
 describe("Admin — suspend & reactivate", () => {
   async function fixture() {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const adminCookie = await registerUser(app, "boss");
-    users.setRole(users.idByUsername("boss")!, "admin");
+    await users.setRole((await users.idByUsername("boss"))!, "admin");
 
     const userCookie = await registerUser(app, "troll");
-    const userId = users.idByUsername("troll")!;
+    const userId = (await users.idByUsername("troll"))!;
 
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -456,7 +488,7 @@ describe("Admin — suspend & reactivate", () => {
     });
     expect(res.status).toBe(302);
 
-    expect(users.findAccess(userId)!.status).toBe("suspended");
+    expect((await users.findAccess(userId))!.status).toBe("suspended");
 
     // Existing session is dead
     const afterSuspend = await app.request("/studio", { headers: { cookie: userCookie } });
@@ -491,7 +523,7 @@ describe("Admin — suspend & reactivate", () => {
       headers: { cookie: adminCookie, ...formHeaders },
     });
     expect(res.status).toBe(302);
-    expect(users.findAccess(userId)!.status).toBe("active");
+    expect((await users.findAccess(userId))!.status).toBe("active");
 
     expect(await (await app.request("/")).text()).toContain("Troll Work");
 
@@ -505,26 +537,25 @@ describe("Admin — suspend & reactivate", () => {
 
   test("an admin cannot suspend their own account", async () => {
     const { app, users, adminCookie } = await fixture();
-    const adminId = users.idByUsername("boss")!;
+    const adminId = (await users.idByUsername("boss"))!;
     const res = await app.request(`/admin/users/${adminId}/suspend`, {
       method: "POST",
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ reason: "oops" }).toString(),
     });
     expect(res.status).toBe(302);
-    expect(users.findAccess(adminId)!.status).toBe("active");
+    expect((await users.findAccess(adminId))!.status).toBe("active");
   });
 });
 
 describe("Admin — pagination, filter & search", () => {
   /** superadmin app + N works owned by one author. */
   async function seed(works: number, users: number) {
-    const sqlite = createTestDb();
-    const model = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const model = new UserModel(driver);
 
     const bossCookie = await registerUser(app, "boss");
-    model.setRole(model.idByUsername("boss")!, "superadmin");
+    await model.setRole((await model.idByUsername("boss"))!, "superadmin");
 
     const authorCookie = await registerUser(app, "author");
     for (let i = 1; i <= works; i++) {
@@ -539,13 +570,14 @@ describe("Admin — pagination, filter & search", () => {
       });
     }
     // Straight to the DB: the auth rate limiter caps HTTP registrations at 10/window.
-    const insert = sqlite.query(
-      "INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)"
-    );
     for (let i = 1; i <= users; i++) {
-      insert.run(`extra-${i}`, `extra${String(i).padStart(2, "0")}`, "x");
+      await driver.run("INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)", [
+        `extra-${i}`,
+        `extra${String(i).padStart(2, "0")}`,
+        "x",
+      ]);
     }
-    return { app, sqlite, model, bossCookie };
+    return { app, driver, model, bossCookie };
   }
 
   test("works: 12 per page + pager keeps filter and search", async () => {
@@ -592,8 +624,8 @@ describe("Admin — pagination, filter & search", () => {
   });
 
   test("works: filter by status", async () => {
-    const { app, sqlite, bossCookie } = await seed(3, 0);
-    sqlite.query("UPDATE karya SET status = 'taken_down' WHERE judul = ?").run("Work 02");
+    const { app, driver, bossCookie } = await seed(3, 0);
+    await driver.run("UPDATE karya SET status = 'taken_down' WHERE judul = ?", ["Work 02"]);
 
     const hidden = await (
       await app.request("/admin/works?status=taken_down", { headers: { cookie: bossCookie } })
@@ -641,33 +673,32 @@ describe("Admin — activity log (pagination & filters)", () => {
     return start === -1 || end === -1 ? "" : html.slice(start, end);
   };
   async function seedLog(rows: number) {
-    const sqlite = createTestDb();
-    const model = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const model = new UserModel(driver);
 
     const bossCookie = await registerUser(app, "boss");
-    const bossId = model.idByUsername("boss")!;
-    model.setRole(bossId, "superadmin");
+    const bossId = (await model.idByUsername("boss"))!;
+    await model.setRole(bossId, "superadmin");
 
     const otherCookie = await registerUser(app, "other");
-    const otherId = model.idByUsername("other")!;
-    model.setRole(otherId, "admin");
+    const otherId = (await model.idByUsername("other"))!;
+    await model.setRole(otherId, "admin");
 
-    const insert = sqlite.query(
-      "INSERT INTO moderation_log (id, admin_id, action, target_type, target_id, reason) VALUES (?, ?, ?, ?, ?, ?)"
-    );
     const actions = ["karya.takedown", "karya.restore", "user.suspend"];
     for (let i = 1; i <= rows; i++) {
-      insert.run(
-        `log-${i}`,
-        i % 2 === 0 ? bossId : otherId,
-        actions[i % actions.length],
-        "karya",
-        `target-${i}`,
-        `reason ${i}`
+      await driver.run(
+        "INSERT INTO moderation_log (id, admin_id, action, target_type, target_id, reason) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+          `log-${i}`,
+          i % 2 === 0 ? bossId : otherId,
+          actions[i % actions.length],
+          "karya",
+          `target-${i}`,
+          `reason ${i}`,
+        ]
       );
     }
-    return { app, sqlite, bossCookie, bossId, otherId };
+    return { app, driver, bossCookie, bossId, otherId };
   }
 
   test("12 per page with a working pager", async () => {
@@ -764,17 +795,16 @@ describe("Admin — activity log (pagination & filters)", () => {
 
 describe("Admin — roles & audit log", () => {
   async function fixture() {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    const app = createApp({ driver: "sqlite", sqlite, supabase: null });
+    const { app, driver } = await createAppWithDb();
+    const users = new UserModel(driver);
 
     const adminCookie = await registerUser(app, "boss");
     // Role changes are superadmin-only, so the actor here is a superadmin.
-    users.setRole(users.idByUsername("boss")!, "superadmin");
+    await users.setRole((await users.idByUsername("boss"))!, "superadmin");
     const plainCookie = await registerUser(app, "plain");
-    const plainId = users.idByUsername("plain")!;
+    const plainId = (await users.idByUsername("plain"))!;
 
-    return { app, sqlite, users, adminCookie, plainCookie, plainId };
+    return { app, driver, users, adminCookie, plainCookie, plainId };
   }
 
   test("promote → the new admin can open /admin; demote → 403 again", async () => {
@@ -804,12 +834,12 @@ describe("Admin — roles & audit log", () => {
       headers: { cookie: adminCookie, ...formPostHeaders },
       body: new URLSearchParams({ role: "superuser" }).toString(),
     });
-    expect(users.findAccess(plainId)!.role).toBe("member");
+    expect((await users.findAccess(plainId))!.role).toBe("member");
   });
 
   test("every moderation action lands in the audit log", async () => {
-    const { app, sqlite, users, adminCookie, plainId } = await fixture();
-    const adminId = users.idByUsername("boss")!;
+    const { app, driver, users, adminCookie, plainId } = await fixture();
+    const adminId = (await users.idByUsername("boss"))!;
 
     const create = await app.request("/studio/publications", {
       method: "POST",
@@ -833,9 +863,9 @@ describe("Admin — roles & audit log", () => {
       body: new URLSearchParams({ reason: "Spam" }).toString(),
     });
 
-    const rows = sqlite
-      .query("SELECT action, admin_id, reason FROM moderation_log ORDER BY rowid")
-      .all() as Array<{ action: string; admin_id: string; reason: string | null }>;
+    const rows = (await driver.all<{ action: string; admin_id: string; reason: string | null }>(
+      "SELECT action, admin_id, reason FROM moderation_log ORDER BY rowid"
+    ));
 
     expect(rows.map((r) => r.action)).toEqual([
       "karya.takedown",
@@ -853,17 +883,19 @@ describe("Admin — roles & audit log", () => {
 });
 
 describe("Admin — CLI helper", () => {
-  test("idByUsername + setRole is what the grant script relies on", () => {
-    const sqlite = createTestDb();
-    const users = new UserModel(sqlite);
-    sqlite
-      .query("INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)")
-      .run("u1", "someone", "x");
+  test("idByUsername + setRole is what the grant script relies on", async () => {
+    const driver = await createTestDb();
+    const users = new UserModel(driver);
+    await driver.run("INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)", [
+      "u1",
+      "someone",
+      "x",
+    ]);
 
-    const id = users.idByUsername("someone")!;
-    expect(users.isAdmin(id)).toBe(false);
-    users.setRole(id, "admin");
-    expect(users.isAdmin(id)).toBe(true);
-    expect(users.idByUsername("missing")).toBeNull();
+    const id = (await users.idByUsername("someone"))!;
+    expect((await users.isAdmin(id))).toBe(false);
+    await users.setRole(id, "admin");
+    expect((await users.isAdmin(id))).toBe(true);
+    expect((await users.idByUsername("missing"))).toBeNull();
   });
 });
