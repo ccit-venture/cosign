@@ -23,7 +23,8 @@
     "worker:deploy": "bun run build:css && bun run views:build && bun run deploy:check && wrangler deploy",
     "d1:migrate:local": "wrangler d1 migrations apply cosign --local",
     "d1:migrate:remote": "wrangler d1 migrations apply cosign --remote",
-    "deploy:check": "bun run scripts/preflight-deploy.ts"
+    "deploy:check": "bun run scripts/preflight-deploy.ts",
+    "seed:remote": "bun run scripts/seed-remote.ts"
   },
   "dependencies": {
     "eta": "^4.6.0",

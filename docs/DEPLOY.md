@@ -269,6 +269,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<domain>/karya/x   # 301 → /w
 # lalu dari browser: register → buat work → upload gambar → buka /works/:id
 ```
 
+Konten contoh (opsional, untuk beta): `bun run seed:remote` — lihat README
+bagian *Maintainer (CLI)*. Seeder ini menulis lewat HTTP ke domain yang sudah
+deploy, jadi D1 + R2 terisi dengan jalur yang sama seperti pengguna.
+
 Akun admin pertama: daftar lewat `/studio/register`, lalu jalankan SQL di D1
 (tidak ada CLI yang bisa menyentuh D1 dari lokal):
 

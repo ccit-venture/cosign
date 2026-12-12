@@ -154,6 +154,26 @@ Sumber tunggal isi sampel adalah `src/vector-sample-pack.ts`, dipakai oleh
 seeder CLI maupun tombol unduh (`src/zip.ts`) — jadi isinya tidak mungkin
 berbeda. `demo-assets/` di-gitignore (berkas referensi, bukan konten produksi).
 
+### Isi konten contoh ke instance yang berjalan (termasuk production)
+
+Seeder di atas menulis ke SQLite/disk lokal. Untuk **D1 + R2** pakai seeder
+HTTP — jalurnya sama dengan pengguna, jadi sanitasi SVG dan penyimpanan R2
+ikut teruji:
+
+```bash
+SEED_BASE_URL=https://cosign.ccitventure.my.id \
+  bun run seed:remote --user=demo01 --password=... --preset=makara
+
+# banyak akun sekaligus: [{ "username", "password", "preset", "title"? }]
+bun run seed:remote --accounts=akun.json --base=https://cosign.ccitventure.my.id
+```
+
+Preset: `makara` (6 layer / 13 varian), `warm`, `pastel`, `night`, `gold`
+(vector) dan `canvas` (raster, beberapa varian per layer). Bisa dijalankan
+ulang: karya dengan judul yang sama dihapus dulu, lalu dibuat lagi. Setelah
+upload, jumlah varian diverifikasi — jadi seeding yang setengah jalan gagal
+dengan pesan jelas, bukan diam-diam.
+
 ## Testing
 
 ```bash
