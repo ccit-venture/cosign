@@ -46,4 +46,10 @@
       );
     }
   });
+
+  // Partial failures that still keep the page: {"cosign:toast": {"message": "…", "type": "error"}}
+  document.addEventListener("cosign:toast", (event) => {
+    const detail = event.detail?.value ?? event.detail ?? {};
+    toast(detail.message, detail.type || "error");
+  });
 })();

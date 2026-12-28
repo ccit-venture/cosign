@@ -1456,8 +1456,9 @@ describe("Web — HTMX partial swaps (no page reload)", () => {
       ay: 0.5,
       override: 0,
     });
-    // Natural width on the default 900px canvas: 140/900.
-    expect(trigger["cosign:variant"].width).toBeCloseTo(140 / 900, 3);
+    // The first upload defines the artboard, so an artboard-sized layer
+    // fills the canvas (blush.design behaviour).
+    expect(trigger["cosign:variant"].width).toBeCloseTo(1, 3);
     expect(trigger["cosign:variant"].src).toMatch(/^\/uploads\/.+\.png$/);
 
     await app.request(`/studio/works/${workId}/delete`, {
@@ -2001,9 +2002,10 @@ describe("Web — saving the arrangement is seamless", () => {
     const trigger = JSON.parse(res.headers.get("HX-Trigger") ?? "{}");
     expect(trigger["cosign:saved"]).toMatchObject({ scope: "layout", message: "Position saved" });
 
-    // it really saved
+    // it really saved (first upload set the 140×150 artboard; layer fills it,
+    // so slot_y 0.25 puts its centre at 25% → top = 25% − 50% = −25%)
     const html = await (await app.request(`/works/${workId}`)).text();
-    expect(html).toContain("top: 18.75%");
+    expect(html).toContain("top: -25%");
 
     // without the header it still redirects (no-JS path)
     const plain = await app.request(`/studio/works/${workId}/layout`, {
@@ -2236,6 +2238,468 @@ describe("Web — every variant keeps its own position", () => {
     expect(thumb(yellow)).toContain('data-left="43%"');
     expect(thumb(blue)).toContain('data-left="40%"');
     expect(thumb(yellow)).toContain('data-width="20%"');
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});
+
+describe("Web — bulk variant upload + seamless canvas wiring", () => {
+  async function makeWork(title = "Bulk") {
+    const app = await createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/works", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ title, description: "", category: "design" }).toString(),
+    });
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    return { app, cookie, workId };
+  }
+
+  test("manage page uploads several head images in one submit as variants", async () => {
+    const { app, cookie, workId } = await makeWork();
+
+    const form = new FormData();
+    form.append("category", "head");
+    form.append("media", pngFile("head-1.png", 140, 150));
+    form.append("media", pngFile("head-2.png", 140, 150));
+    form.append("media", pngFile("head-3.png", 140, 150));
+    const res = await app.request(`/studio/works/${workId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/studio/works/${workId}`);
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder).toContain("Head");
+    expect(builder).toContain("3 images");
+    // One slot, not three separate layers.
+    expect(builder.match(/id="slot-card-/g)?.length).toBe(1);
+
+    const html = await (await app.request(`/works/${workId}`)).text();
+    expect(html).toContain('data-layer="head"');
+    expect(html.match(/class="part-thumb/g)?.length).toBe(3);
+    // Preset width for a legacy head part is still 40%.
+    expect(html).toContain("width: 40%");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("bulk upload keeps good files when one file is invalid", async () => {
+    const { app, cookie, workId } = await makeWork();
+
+    const form = new FormData();
+    form.append("category", "head");
+    form.append("media", pngFile("good-1.png", 140, 150));
+    form.append("media", new File(["nope"], "notes.txt", { type: "text/plain" }));
+    form.append("media", pngFile("good-2.png", 140, 150));
+    const res = await app.request(`/studio/works/${workId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+    expect(res.status).toBe(302);
+
+    const sidCookie = cookie.split(";")[0];
+    const page = await app.request(`/studio/works/${workId}`, {
+      headers: { cookie: `${sidCookie}; ${cookieFrom(res)}` },
+    });
+    const pageHtml = await page.text();
+    expect(pageHtml).toContain("2 parts uploaded");
+    expect(pageHtml).toContain("Only image files are allowed");
+
+    const html = await (await app.request(`/works/${workId}`)).text();
+    expect(html.match(/class="part-thumb/g)?.length).toBe(2);
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("drop groups numbered variants into one layer", async () => {
+    const { app, cookie, workId } = await makeWork();
+
+    const form = new FormData();
+    form.append("media", pngFile("head-1.png", 140, 150));
+    form.append("media", pngFile("head-2.png", 140, 150));
+    form.append("media", pngFile("body.png", 120, 200));
+    const res = await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/studio/works/${workId}/slots`);
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder.match(/id="slot-card-/g)?.length).toBe(2);
+    expect(builder).toContain("Head");
+    expect(builder).toContain("2 images");
+    const labels = [...builder.matchAll(/whitespace-nowrap">([^<]+)</g)].map((m) => m[1]!);
+    expect(labels).toEqual(["Body", "Head"]);
+
+    const html = await (await app.request(`/works/${workId}`)).text();
+    expect(html.match(/class="part-thumb/g)?.length).toBe(3);
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("drop into an existing layer adds variants instead of a new layer", async () => {
+    const { app, cookie, workId } = await makeWork();
+    const add = await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+    expect(add.status).toBe(302);
+
+    const form = new FormData();
+    form.append("media", pngFile("head-1.png", 140, 150));
+    form.append("media", pngFile("head-2.png", 140, 150));
+    const res = await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders, "HX-Request": "true" },
+      body: form,
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    // Existing card is replaced OOB, not appended as a duplicate.
+    expect(html).toContain('hx-swap-oob="outerHTML"');
+    expect(html.match(/id="slot-card-/g)?.length).toBe(1);
+    expect(html).toContain("2 images");
+    const trigger = JSON.parse(res.headers.get("HX-Trigger") ?? "{}");
+    expect(trigger["cosign:layers"]).toHaveLength(1);
+    expect(trigger["cosign:layers"][0]).toMatchObject({ slotKey: "head", label: "Head" });
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder.match(/id="slot-card-/g)?.length).toBe(1);
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("HTMX drop into an existing layer with images keeps its canvas variant", async () => {
+    const { app, cookie, workId } = await makeWork();
+    await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+    const first = new FormData();
+    first.append("media", pngFile("head.png", 140, 150));
+    await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: first,
+    });
+
+    const more = new FormData();
+    more.append("media", pngFile("head-1.png", 140, 150));
+    const res = await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders, "HX-Request": "true" },
+      body: more,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("HX-Trigger")).toBeNull();
+    const html = await res.text();
+    expect(html).toContain('hx-swap-oob="outerHTML"');
+    expect(html).toContain("2 images");
+    // Only the new part's hidden fields are appended (slot fields already exist).
+    expect(html).toContain('name="part_');
+    expect(html).not.toContain("slot-inputs-");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("empty layer still renders layout-form + chip template, and first upload feeds the canvas", async () => {
+    const { app, cookie, workId } = await makeWork();
+    await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder).toContain('id="layout-form"');
+    expect(builder).toContain('id="layer-chip-template"');
+    expect(builder).toContain('id="drop-form"');
+    const slotId = builder.match(/action="[^"]*\/slots\/([0-9a-f-]+)\/parts"/)?.[1]!;
+
+    const form = new FormData();
+    form.append("media", pngFile("head-1.png", 140, 150));
+    const res = await app.request(`/studio/works/${workId}/slots/${slotId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders, "HX-Request": "true" },
+      body: form,
+    });
+    expect(res.status).toBe(200);
+    const trigger = JSON.parse(res.headers.get("HX-Trigger") ?? "{}");
+    expect(trigger["cosign:variant"]).toMatchObject({ slotKey: "head", slotId });
+    expect(trigger["cosign:variant"].src).toMatch(/^\/uploads\/.+\.png$/);
+    const html = await res.text();
+    expect(html).toContain(`id="slot-card-${slotId}"`);
+    expect(html).toContain('hx-swap-oob="beforeend:#layout-form"');
+
+    const after = await (await app.request(`/works/${workId}`)).text();
+    expect(after).toContain('data-layer="head"');
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("HTMX partial upload error keeps valid variants and reports a toast", async () => {
+    const { app, cookie, workId } = await makeWork();
+    await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    const slotId = builder.match(/action="[^"]*\/slots\/([0-9a-f-]+)\/parts"/)?.[1]!;
+
+    const form = new FormData();
+    form.append("media", pngFile("good.png", 140, 150));
+    form.append("media", new File(["nope"], "bad.txt", { type: "text/plain" }));
+    const res = await app.request(`/studio/works/${workId}/slots/${slotId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders, "HX-Request": "true" },
+      body: form,
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("1 image");
+    const trigger = JSON.parse(res.headers.get("HX-Trigger") ?? "{}");
+    expect(trigger["cosign:variant"]).toMatchObject({ slotKey: "head" });
+    expect(trigger["cosign:toast"]).toMatchObject({ type: "error" });
+    expect(trigger["cosign:toast"].message).toContain("Only image files are allowed");
+
+    const after = await (await app.request(`/works/${workId}`)).text();
+    expect(after.match(/class="part-thumb/g)?.length).toBe(1);
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("HTMX upload with only invalid files redirects instead of swapping an error fragment", async () => {
+    const { app, cookie, workId } = await makeWork();
+    await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    const slotId = builder.match(/action="[^"]*\/slots\/([0-9a-f-]+)\/parts"/)?.[1]!;
+
+    const form = new FormData();
+    form.append("media", new File(["nope"], "bad.txt", { type: "text/plain" }));
+    const res = await app.request(`/studio/works/${workId}/slots/${slotId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders, "HX-Request": "true" },
+      body: form,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("HX-Redirect")).toBe(`/studio/works/${workId}/slots`);
+    expect(await res.text()).toBe("");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});
+
+describe("Web � artboard follows the artwork (blush-like)", () => {
+  async function makeWork(title = "Artboard") {
+    const app = await createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/works", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ title, description: "", category: "design" }).toString(),
+    });
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    return { app, cookie, workId };
+  }
+
+  test("first upload sets the canvas to the artboard size and fills it", async () => {
+    const { app, cookie, workId } = await makeWork();
+    const form = new FormData();
+    form.append("media", pngFile("head.png", 1200, 1500));
+    form.append("media", pngFile("body.png", 1200, 1500));
+    await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder).toContain("aspect-ratio: 1200 / 1500");
+    // Layers exported on the same artboard land exactly on top of each other.
+    expect(builder).toContain("left: 0%");
+    expect(builder).toContain("top: 0%");
+    expect(builder).toContain("width: 100%");
+    expect(builder).toContain("height: 100%");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("a cropped part still gets its natural size while the canvas stays the artboard", async () => {
+    const { app, cookie, workId } = await makeWork();
+    const l1 = new FormData();
+    l1.append("media", pngFile("base.png", 1200, 1500));
+    await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: l1,
+    });
+    const l2 = new FormData();
+    l2.append("media", pngFile("head.png", 240, 200));
+    await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: l2,
+    });
+
+    const publicHtml = await (await app.request(`/works/${workId}`)).text();
+    expect(publicHtml).toContain("aspect-ratio: 1200 / 1500");
+    // A cropped part with a different aspect keeps its natural size: 240/1200.
+    expect(publicHtml).toContain("width: 20%");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("an explicit canvas choice is never replaced by a later upload", async () => {
+    const { app, cookie, workId } = await makeWork();
+    await app.request(`/studio/works/${workId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "400", canvas_h: "500" }).toString(),
+    });
+    const form = new FormData();
+    form.append("media", pngFile("head.png", 800, 800));
+    await app.request(`/studio/works/${workId}/layers/drop`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(builder).toContain("aspect-ratio: 400 / 500");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});
+
+describe("Web � artboard size control + card matches default variant", () => {
+  test("builder exposes a canvas size form that resizes the artboard", async () => {
+    const app = await createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/works", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ title: "Resize", description: "", category: "design" }).toString(),
+    });
+    const workId = create.headers.get("location")!.split("/").pop()!;
+
+    const before = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(before).toContain(`action="/studio/works/${workId}/canvas"`);
+    expect(before).toContain('name="canvas_w"');
+    expect(before).toContain('name="canvas_h"');
+
+    await app.request(`/studio/works/${workId}/canvas`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ canvas_w: "1600", canvas_h: "900" }).toString(),
+    });
+    const after = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    expect(after).toContain("aspect-ratio: 1600 / 900");
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("explore card shows the slot default variant, not the newest upload", async () => {
+    const app = await createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/works", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ title: "CardDefault", description: "", category: "design" }).toString(),
+    });
+    const workId = create.headers.get("location")!.split("/").pop()!;
+    await app.request(`/studio/works/${workId}/slots`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ label: "Head" }).toString(),
+    });
+    const builder = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    const slotId = builder.match(/action="[^"]*\/slots\/([0-9a-f-]+)\/parts"/)?.[1]!;
+
+    const form = new FormData();
+    form.append("media", pngFile("first.png", 140, 150));
+    form.append("media", pngFile("second.png", 140, 150));
+    await app.request(`/studio/works/${workId}/slots/${slotId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+
+    const page = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+    const partIds = [...page.matchAll(/action="[^"]*\/parts\/([0-9a-f-]+)\/default"/g)].map((m) => m[1]!);
+    // Newest (partIds[0]) is default; the older one is second in the list.
+    const [newest, older] = partIds as [string, string];
+    await app.request(`/studio/works/${workId}/slots/${slotId}/parts/${older}/default`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+
+    // Public page shows the default (older) variant's image.
+    const detail = await (await app.request(`/works/${workId}`)).text();
+    const shown = detail.match(/<img data-layer="head"[\s\S]*?src="([^"]+)"/)?.[1]!;
+    const cardImage = (html: string) =>
+      html.match(new RegExp(`href="/works/${workId}"[\\s\\S]{0,600}?src="([^"]+)"`))?.[1];
+
+    // Both variants exist; which one is newest?
+    const explore = await (await app.request("/")).text();
+    const newestSrc = await (async () => {
+      const b = await (await app.request(`/studio/works/${workId}/slots`, { headers: { cookie } })).text();
+      return b.match(new RegExp(`data-part-id="${newest}"[\\s\\S]{0,200}?data-src="([^"]+)"`))?.[1];
+    })();
+    expect(shown).not.toBe(newestSrc);
+    expect(cardImage(explore)).toBe(shown);
 
     await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",

@@ -1,10 +1,21 @@
 import { WorkModel, type WorkPart, type WorkSlot } from "./models/work.model";
 
-/** Latest part per category for one work (media paths). */
-export function latestParts(parts: WorkPart[]): Record<string, string> {
+/**
+ * Part path per category for a card: the slot's default variant, falling back
+ * to the newest part when nothing is flagged. Cards must match what the public
+ * work page shows (the default slot variant), not the most recent upload.
+ */
+export function defaultParts(parts: WorkPart[]): Record<string, string> {
   const map: Record<string, string> = {};
+  const flagged = new Set<string>();
   for (const p of parts) {
-    if (!map[p.category]) map[p.category] = p.media_path;
+    if (flagged.has(p.category)) continue;
+    if (p.is_default === 1) {
+      map[p.category] = p.media_path;
+      flagged.add(p.category);
+    } else if (!map[p.category]) {
+      map[p.category] = p.media_path;
+    }
   }
   return map;
 }
@@ -175,7 +186,7 @@ export async function withComposition(items: unknown[], work: WorkModel) {
     const parts = partsByWork[id] ?? [];
     return {
       ...k,
-      parts: latestParts(parts),
+      parts: defaultParts(parts),
       like_count: likesByWork[id] ?? 0,
       asset: assetsByWork[id] ?? null,
       asset_count: assetCounts[id] ?? 0,
@@ -212,9 +223,14 @@ export function buildVectorPreview(parts: WorkPart[], viewBox: string): string |
   );
 }
 
+/**
+ * Part anchor as a fraction of its own box. It may sit outside 0..1: dragging
+ * a small layer across the canvas needs an anchor far from its mount point, and
+ * resizing from a corner keeps the opposite edge pinned (anchor shifts with it).
+ */
 function clampUnit(value: number | null | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0.5;
-  return Math.min(1, Math.max(0, value));
+  return Math.min(100, Math.max(-100, value));
 }
 
 /** Part width as a fraction of the canvas width (defaults to full width). */

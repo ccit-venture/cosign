@@ -64,11 +64,12 @@
         <form method="post" action="/studio/works/<%= it.work.id %>/parts" enctype="multipart/form-data"
           class="flex flex-wrap items-center gap-2 mt-2">
           <input type="hidden" name="category" value="<%= kat %>" />
-          <input type="file" name="media" accept="image/jpeg,image/png,image/gif,image/webp" required
+          <input type="file" name="media" multiple accept="image/jpeg,image/png,image/gif,image/webp" required
             class="min-w-0 flex-1 text-xs border border-slate-300 rounded-xl px-2 py-1.5 file:mr-2 file:border-0 file:bg-studio-navy file:text-white file:text-xs file:font-semibold file:px-3 file:py-1.5 file:rounded-lg" />
           <button type="submit" class="bg-studio-gold text-studio-navy px-3 py-1.5 rounded-xl text-xs font-extrabold hover:bg-studio-gold-deep hover:text-white shrink-0">
             <i class="bx bx-upload"></i> Upload
           </button>
+          <p class="w-full text-[11px] text-slate-400">Pick one or several images — they become variants of this part (up to 10 at a time).</p>
         </form>
         <% if (parts.length === 0) { %>
           <p class="text-xs text-slate-400 mt-3 flex items-center gap-1"><i class="bx bx-info-circle"></i> No <%= labels[kat].toLowerCase() %> images yet.</p>
@@ -136,6 +137,11 @@
   const compose = document.getElementById("compose");
   if (!compose) return;
   const slotOf = (el) => el.getAttribute("data-slot") || el.getAttribute("data-category");
+  document.querySelectorAll('form[action$="/parts"] input[type="file"]').forEach(function (input) {
+    input.addEventListener("change", function () {
+      if (input.files && input.files.length > 0) input.closest("form").requestSubmit();
+    });
+  });
   document.querySelectorAll(".preview-pick").forEach(function (btn) {
     btn.addEventListener("click", function () {
       const slot = slotOf(btn);

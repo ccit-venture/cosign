@@ -18,7 +18,7 @@
   const canvasW = Number(compose.dataset.canvasW) || 900;
   const canvasH = Number(compose.dataset.canvasH) || 1200;
 
-  const handle = document.getElementById("resize-handle");
+  const handles = [...compose.querySelectorAll(".resize-handle")];
   const saveBar = document.getElementById("save-bar");
   const saveBtn = document.getElementById("layout-save");
 
@@ -53,8 +53,6 @@
     };
   });
 
-  if (layers.length === 0) return;
-
   /** height% / width% for the image currently shown. */
   function unitOf(layer) {
     return layer.el.naturalWidth > 0 && layer.el.naturalHeight > 0
@@ -71,14 +69,49 @@
 
   let selected = null;
   let dirty = false;
+  let saving = false;
+  let saveTimer = null;
+  let revision = 0;
+  let savingRevision = 0;
+
+  /** Mirror the strip order into the layout form so one save persists both. */
+  function syncOrderField() {
+    const orderValue = document.getElementById("order-value");
+    if (!orderValue) return;
+    let input = form.querySelector('input[name="order"]');
+    if (!input) {
+      input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "order";
+      form.appendChild(input);
+    }
+    input.value = orderValue.value;
+  }
+
+  const scheduleSave = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => save(), 700);
+  };
 
   const markDirty = () => {
+    revision++;
     dirty = true;
     form.dataset.dirty = "1";
     saveBar?.classList.remove("hidden");
     saveBar?.classList.add("flex");
     saveBtn?.classList.remove("opacity-50");
+    scheduleSave();
   };
+
+  /** Save layout + order in one request. Returns false when nothing to save. */
+  function save() {
+    if (!dirty || saving) return false;
+    saving = true;
+    savingRevision = revision;
+    syncOrderField();
+    form.requestSubmit();
+    return true;
+  }
 
   function boxOf(layer) {
     const size = sizeOf(layer);
@@ -101,6 +134,9 @@
     layer.el.dataset.ax = String(round(layer.ax));
     layer.el.dataset.ay = String(round(layer.ay));
     layer.el.dataset.size = String(round(sizeOf(layer)));
+    layer.el.dataset.slotSize = layer.slotSize === null ? "" : String(round(layer.slotSize));
+    layer.el.dataset.partWidth = layer.partWidth === null ? "" : String(round(layer.partWidth));
+    layer.el.dataset.override = layer.override ? "1" : "0";
     layer.el.style.left = `${round(box.left)}%`;
     layer.el.style.top = `${round(box.top)}%`;
     layer.el.style.width = `${round(box.width)}%`;
@@ -119,12 +155,22 @@
     setField(`part_${layer.partId}_override`, layer.override ? 1 : 0);
   }
 
-  function placeHandle(layer) {
-    if (!handle) return;
+  /** Edge midpoints sit on the box edge for their axis; corners on both. */
+  function placeHandles(layer) {
+    if (!layer) return;
     const box = boxOf(layer);
-    handle.style.left = `${round(box.left + box.width)}%`;
-    handle.style.top = `${round(box.top + box.height)}%`;
-    handle.classList.remove("hidden");
+    for (const el of handles) {
+      const side = el.dataset.resize;
+      const x = side.includes("w") ? box.left : side.includes("e") ? box.left + box.width : box.left + box.width / 2;
+      const y = side.includes("n") ? box.top : side.includes("s") ? box.top + box.height : box.top + box.height / 2;
+      el.style.left = `${round(x)}%`;
+      el.style.top = `${round(y)}%`;
+      el.classList.remove("hidden");
+    }
+  }
+
+  function hideHandles() {
+    for (const el of handles) el.classList.add("hidden");
   }
 
   function select(layer) {
@@ -136,7 +182,8 @@
       other.el.classList.toggle("outline-studio-gold", on);
       other.el.classList.toggle("outline-offset-0", on);
     }
-    placeHandle(layer);
+    if (layer) placeHandles(layer);
+    else hideHandles();
   }
 
   // --- drag -------------------------------------------------------------
@@ -144,6 +191,7 @@
   let drag = null;
 
   compose.addEventListener("pointerdown", (event) => {
+    if (event.target.closest(".resize-handle")) return;
     const el = event.target.closest("img[data-slot-id]");
     if (!el) return;
     const layer = layers.find((l) => l.el === el);
@@ -170,11 +218,11 @@
     // pointer delta, so the artwork stays under the cursor.
     const width = sizeOf(layer) || 1;
     const height = width * unitOf(layer);
-    layer.ax = clamp(origin.ax - dx / width, -1, 2);
-    layer.ay = clamp(origin.ay - dy / height, -1, 2);
+    layer.ax = clamp(origin.ax - dx / width, -100, 100);
+    layer.ay = clamp(origin.ay - dy / height, -100, 100);
 
     apply(layer);
-    placeHandle(layer);
+    placeHandles(layer);
     markDirty();
   });
 
@@ -186,30 +234,78 @@
   compose.addEventListener("pointerup", endDrag);
   compose.addEventListener("pointercancel", endDrag);
 
-  // --- resize handle ----------------------------------------------------
+  // --- resize handles (four corners: the opposite corner stays pinned) ---
 
-  if (handle) {
+  for (const handle of handles) {
     let resize = null;
     handle.addEventListener("pointerdown", (event) => {
       if (!selected) return;
       event.preventDefault();
       event.stopPropagation();
       handle.setPointerCapture(event.pointerId);
+      const box = boxOf(selected);
       resize = {
         layer: selected,
+        side: handle.dataset.resize,
         rect: compose.getBoundingClientRect(),
         startX: event.clientX,
-        startSize: sizeOf(selected),
+        startY: event.clientY,
+        startWidth: box.width,
+        startHeight: box.height,
+        startLeft: box.left,
+        startTop: box.top,
+        slotX: selected.slotX * 100,
+        slotY: selected.slotY * 100,
       };
     });
     handle.addEventListener("pointermove", (event) => {
       if (!resize) return;
-      const dx = (event.clientX - resize.startX) / resize.rect.width;
-      const size = clamp(resize.startSize + dx, 0.01, 3);
-      resize.layer.partWidth = size;
-      resize.layer.override = true;
-      apply(resize.layer);
-      placeHandle(resize.layer);
+      const { layer, side, rect, startWidth, startHeight, startLeft, startTop, slotX, slotY } =
+        resize;
+      const dx = ((event.clientX - resize.startX) / rect.width) * 100;
+      const dy = ((event.clientY - resize.startY) / rect.height) * 100;
+      const ratio = startHeight ? startHeight / startWidth : 1;
+
+      // Width drives the box (height follows the image aspect). An edge handle
+      // scales only its own axis; a corner combines both and picks the larger
+      // delta so diagonal dragging feels natural.
+      const hasX = side.includes("e") || side.includes("w");
+      const hasY = side.includes("n") || side.includes("s");
+      let width;
+      if (hasX && hasY) {
+        const rawWidth = side.includes("e") ? startWidth + dx : startWidth - dx;
+        const rawHeight = side.includes("s") ? startHeight + dy : startHeight - dy;
+        const fromHeight = rawHeight / (ratio || 1);
+        const useHeight = Math.abs(rawHeight - startHeight) > Math.abs(rawWidth - startWidth) * ratio;
+        width = useHeight ? fromHeight : rawWidth;
+      } else if (hasX) {
+        width = side.includes("e") ? startWidth + dx : startWidth - dx;
+      } else {
+        width = (side.includes("s") ? startHeight + dy : startHeight - dy) / (ratio || 1);
+      }
+      width = clamp(width, 1, 300);
+      const height = width * ratio;
+
+      layer.partWidth = width / 100;
+      layer.override = true;
+
+      // Keep the opposite edge (or the centre, for an edge perpendicular to
+      // the drag) fixed: recompute the anchor for the new box.
+      const left = side.includes("w")
+        ? startLeft + (startWidth - width)
+        : side.includes("e")
+          ? startLeft
+          : startLeft + (startWidth - width) / 2;
+      const top = side.includes("n")
+        ? startTop + (startHeight - height)
+        : side.includes("s")
+          ? startTop
+          : startTop + (startHeight - height) / 2;
+      layer.ax = width ? (slotX - left) / width : layer.ax;
+      layer.ay = height ? (slotY - top) / height : layer.ay;
+
+      apply(layer);
+      placeHandles(layer);
       markDirty();
     });
     const endResize = (event) => {
@@ -223,8 +319,6 @@
 
   // --- keyboard nudging -------------------------------------------------
 
-  // --- keyboard nudging -------------------------------------------------
-
   document.addEventListener("keydown", (event) => {
     if (!selected) return;
     const tag = (event.target.tagName || "").toLowerCase();
@@ -235,16 +329,16 @@
     let handled = true;
     switch (event.key) {
       case "ArrowLeft":
-        selected.ax = clamp(selected.ax - step / width, -1, 2);
+        selected.ax = clamp(selected.ax - step / width, -100, 100);
         break;
       case "ArrowRight":
-        selected.ax = clamp(selected.ax + step / width, -1, 2);
+        selected.ax = clamp(selected.ax + step / width, -100, 100);
         break;
       case "ArrowUp":
-        selected.ay = clamp(selected.ay - step / height, -1, 2);
+        selected.ay = clamp(selected.ay - step / height, -100, 100);
         break;
       case "ArrowDown":
-        selected.ay = clamp(selected.ay + step / height, -1, 2);
+        selected.ay = clamp(selected.ay + step / height, -100, 100);
         break;
       default:
         handled = false;
@@ -252,7 +346,7 @@
     if (!handled) return;
     event.preventDefault();
     apply(selected);
-    placeHandle(selected);
+    placeHandles(selected);
     markDirty();
   });
 
@@ -318,7 +412,7 @@
     layer.el.classList.remove("hidden");
     apply(layer);
     if (layer === selected) {
-      placeHandle(layer);
+      placeHandles(layer);
     }
     rememberPreview(partId);
   });
@@ -335,45 +429,91 @@
   for (const layer of layers) {
     layer.el.addEventListener("load", () => {
       apply(layer);
-      if (layer === selected) placeHandle(layer);
+      if (layer === selected) placeHandles(layer);
     });
   }
 
   // --- save guard -------------------------------------------------------
 
-  form.addEventListener("submit", () => {
+  const clearDirty = () => {
     dirty = false;
+    saving = false;
     delete form.dataset.dirty;
+  };
+
+  // Keep pending edits mirrored into the request, but do not mark clean until
+  // the server confirms the save (a failed request must stay retryable).
+  form.addEventListener("submit", () => {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    syncOrderField();
+    if (dirty) {
+      saving = true;
+      savingRevision = revision;
+    }
   });
 
   // The save is an HTMX request now: the page never reloads, so clear the
-  // "unsaved" markers when the server confirms.
+  // "unsaved" markers when the server confirms. Changes made while a save was
+  // in flight bump `revision`, so they are saved again instead of being dropped.
   document.addEventListener("cosign:saved-scope", (event) => {
     const detail = event.detail?.value ?? event.detail ?? {};
-    if (detail.scope !== "layout") return;
-    dirty = false;
-    delete form.dataset.dirty;
+    if (detail.scope !== "layout" && detail.scope !== "order") return;
+    saving = false;
+    const confirmed = detail.revision !== undefined ? Number(detail.revision) : savingRevision;
+    if (revision !== confirmed) {
+      scheduleSave();
+      return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    clearDirty();
     saveBar?.classList.add("hidden");
     saveBar?.classList.remove("flex");
   });
 
-  // Ctrl/Cmd + S saves the arrangement instead of the browser page.
+  form.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail?.successful) {
+      saving = false;
+      return;
+    }
+    // Leave dirty=true so the next edit (or Ctrl+S) retries.
+    saving = false;
+    window.cosignToast?.("Save failed. Press Ctrl+S to retry.", "error");
+  });
+
+  // Ctrl/Cmd + S saves immediately instead of opening the browser page dialog.
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
-    if (!dirty) {
-      window.cosignToast?.("Nothing to save");
-      return;
-    }
-    saveBtn?.click();
+    if (event.repeat || saving) return;
+    if (!save()) window.cosignToast?.("Nothing to save");
   });
+
+  // Any order change marks the same save state as a layout drag.
+  document.addEventListener("cosign:order-changed", () => {
+    markDirty();
+  });
+  window.cosignLayoutSave = {
+    revision: () => revision,
+    syncOrderField,
+    /** Stop the pending auto-save while another HTMX action carries the state. */
+    pause() {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    },
+    /** The action failed: retry the autosave if edits are still pending. */
+    resume() {
+      if (dirty) scheduleSave();
+    },
+  };
   window.addEventListener("beforeunload", (event) => {
     if (!dirty) return;
     event.preventDefault();
     event.returnValue = "";
   });
 
-  select(layers[layers.length - 1]);
+  if (layers.length > 0) select(layers[layers.length - 1]);
   saveBtn?.classList.add("opacity-50");
 
   /**
@@ -444,7 +584,7 @@
       layer.el.remove();
       if (selected === layer) {
         selected = null;
-        handle?.classList.add("hidden");
+        hideHandles();
       }
     },
 
@@ -454,8 +594,15 @@
         this.removeLayer(detail.slotId);
         return;
       }
-      const layer = layers.find((l) => l.slotKey === detail.slotKey);
-      if (!layer) return;
+      const layer =
+        layers.find((l) => l.slotKey === detail.slotKey || (detail.slotId && l.slotId === detail.slotId)) ??
+        null;
+      // The card existed but no image was drawn yet (empty layer created via
+      // "New layer"): the first upload has to create the canvas element.
+      if (!layer) {
+        this.addLayer(detail);
+        return;
+      }
       layer.partId = detail.partId;
       layer.ax = Number(detail.ax);
       layer.ay = Number(detail.ay);
@@ -466,7 +613,7 @@
       layer.el.classList.remove("hidden");
       apply(layer);
       if (layer === selected) {
-        placeHandle(layer);
+        placeHandles(layer);
       }
       markPreviewed(layer.slotKey, detail.partId);
     },
@@ -481,23 +628,12 @@
   if (!list || !orderForm || !orderValue) return;
 
   const compose = document.getElementById("compose");
-  const orderSave = document.getElementById("order-save");
-  const orderDirty = document.getElementById("order-dirty");
-  const layoutForm = document.getElementById("layout-form");
 
   const rows = () => [...list.querySelectorAll("li[data-slot-id]")];
 
   const markOrderDirty = () => {
-    orderDirty?.classList.remove("hidden");
-    orderSave?.classList.remove("hidden");
+    document.dispatchEvent(new (window.CustomEvent ?? CustomEvent)("cosign:order-changed"));
   };
-
-  document.addEventListener("cosign:saved-scope", (event) => {
-    const detail = event.detail?.value ?? event.detail ?? {};
-    if (detail.scope !== "order") return;
-    orderDirty?.classList.add("hidden");
-    orderSave?.classList.add("hidden");
-  });
 
   /**
    * The list is front-first, so the first row gets the highest z-index. Keeps
@@ -566,15 +702,6 @@
   window.cosignOrderSync = syncZ;
   document.addEventListener("htmx:afterSwap", () => syncZ());
   document.addEventListener("htmx:oobAfterSwap", () => syncZ());
-
-  orderForm.addEventListener("submit", (event) => {
-    if (layoutForm?.dataset.dirty === "1") {
-      const ok = window.confirm(
-        "You have unsaved layer position changes. Save the order and discard them?"
-      );
-      if (!ok) event.preventDefault();
-    }
-  });
 })();
 
 // --- keep pending edits when a quick action is submitted -----------------
@@ -590,8 +717,15 @@
   const orderValue = document.getElementById("order-value");
 
   const mirror = (form) => {
+    // Order lives in the layout form too: refresh it before copying so a quick
+    // action never sends a stale stack.
+    window.cosignLayoutSave?.syncOrderField?.();
     for (const input of layoutForm.querySelectorAll('input[type="hidden"][name]')) {
-      if (form.querySelector(`input[name="${CSS.escape(input.name)}"]`)) continue;
+      const existing = form.querySelector(`input[name="${CSS.escape(input.name)}"]`);
+      if (existing) {
+        if (existing !== input) existing.value = input.value;
+        continue;
+      }
       const clone = document.createElement("input");
       clone.type = "hidden";
       clone.name = input.name;
@@ -611,12 +745,40 @@
     "submit",
     (event) => {
       const form = event.target;
-      if (!(form instanceof HTMLFormElement)) return;
+      if (!form || form.tagName !== "FORM") return;
       if (form === layoutForm || form.id === "order-form") return;
       mirror(form);
     },
     true
   );
+
+  // The action request saves the mirrored layout + order too; pause the
+  // autosave while it runs and remember which revision it carries, so a
+  // successful action clears dirty state without writing the layout twice.
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const elt = event.detail?.elt;
+        if (layoutForm.dataset.dirty !== "1") return;
+    // The form event has already mirrored the fields by now (capture phase);
+    // pause the autosave and remember the revision this request carries.
+    window.cosignLayoutSave?.pause?.();
+    elt.dataset.mirrorRevision = String(window.cosignLayoutSave?.revision?.() ?? "");
+  });
+
+  document.addEventListener("htmx:afterRequest", (event) => {
+    const elt = event.detail?.elt;
+    if (!elt || !elt.dataset || elt.dataset.mirrorRevision === undefined) return;
+    const revision = Number(elt.dataset.mirrorRevision);
+    delete elt.dataset.mirrorRevision;
+    if (!event.detail?.successful) {
+      window.cosignLayoutSave?.resume?.();
+      return;
+    }
+    document.dispatchEvent(
+      new (window.CustomEvent ?? CustomEvent)("cosign:saved-scope", {
+        detail: { value: { scope: "layout", revision } },
+      })
+    );
+  });
 })();
 
 // --- drag & drop images onto the canvas ----------------------------------
@@ -661,7 +823,30 @@
     input.files = files;
     form.requestSubmit();
   });
+  // One visible button opens the picker; choosing files uploads immediately.
+  const pick = document.getElementById("drop-pick");
+  pick?.addEventListener("click", () => input.click());
+
+  // Clear the hidden input after the request so picking the same file again
+  // still fires a change/submit.
+  form.addEventListener("htmx:afterRequest", () => {
+    input.value = "";
+  });
 })();
+
+// --- auto-submit any HTMX file picker once files are chosen ---------------
+//
+// Both the canvas drop form and the "Add images" card form submit themselves
+// when the picker closes, so uploading is pick → done (the Upload button stays
+// for the no-JS path).
+document.addEventListener("change", (event) => {
+  const input = event.target;
+  if (!input || input.tagName !== "INPUT" || input.type !== "file") return;
+  if (!input.files || input.files.length === 0) return;
+  const form = input.closest("form[hx-post]");
+  if (!form || !form.hasAttribute("hx-encoding")) return;
+  form.requestSubmit();
+});
 
 // --- rename a layer in place (delegated: cards get re-rendered by HTMX) ----
 document.addEventListener("click", (event) => {
@@ -680,6 +865,8 @@ document.addEventListener("click", (event) => {
 document.addEventListener("cosign:variant", (event) => {
   const detail = event.detail?.value ?? event.detail;
   window.cosignCanvas?.setVariant(detail);
+  // A previously empty layer may not have had a strip chip yet.
+  if (detail?.slotId && detail?.partId) addChip(detail);
   // The server just decided what the layer shows; drop a stale ?preview.
   const url = new URL(window.location.href);
   if (url.searchParams.has("preview")) {

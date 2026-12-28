@@ -28,7 +28,10 @@
   <i class="bx bx-move text-xl text-studio-gold-deep leading-none mt-0.5"></i>
   <p class="text-studio-navy">
     <span class="font-bold">No numbers needed.</span>
-    Drag image files onto the canvas — each file becomes its own layer.<br />
+    Drag image files onto the canvas — each file becomes its own layer, and numbered files
+    like <span class="font-mono text-xs bg-white px-1 rounded border">head-1.png</span>,
+    <span class="font-mono text-xs bg-white px-1 rounded border">head-2.png</span> become
+    variants of the same layer.<br />
     Drag a layer to move it, drag the gold dot to resize it, and drag the list on the right
     to change what is in front. To add another image to one layer, use <span class="font-semibold">Add images</span>
     on that layer.
@@ -39,7 +42,7 @@
   <!-- Canvas -->
   <div class="lg:sticky lg:top-4">
     <!-- Front / back strip above the canvas -->
-    <% if (it.groups.length > 1) { %>
+    <% if (it.groups.length >= 1) { %>
       <div class="max-w-lg mx-auto mb-3">
         <div class="flex items-center justify-between mb-1">
           <span class="text-[11px] font-bold text-slate-500">Front</span>
@@ -70,11 +73,37 @@
           hx-post="/studio/works/<%= it.work.id %>/slots/reorder" hx-swap="none">
           <input type="hidden" id="order-value" name="order"
             value="<%= topDown.map(function (g) { return g.slot.id; }).join(',') %>" />
-          <button id="order-save" type="submit"
-            class="hidden text-[11px] font-bold text-studio-navy bg-studio-gold-soft border border-studio-gold/40 px-2.5 py-1 rounded-full hover:bg-studio-gold/25">
-            <i class="bx bx-save"></i> Save order
-          </button>
         </form>
+      </div>
+    <% } %>
+
+    <% if (it.renderMode !== "vector") { %>
+      <div class="max-w-lg mx-auto mb-2 flex items-center gap-2">
+        <button type="button" id="drop-pick"
+          class="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-1.5 rounded-xl text-xs font-bold text-studio-navy hover:bg-slate-100">
+          <i class="bx bx-upload"></i> Upload images
+        </button>
+        <span class="text-[11px] text-slate-400">or drag &amp; drop onto the canvas</span>
+        <details class="relative ml-auto">
+          <summary class="list-none cursor-pointer text-[11px] font-bold text-slate-500 hover:text-studio-navy">
+            <i class="bx bx-crop"></i> <%= it.canvas.w %> × <%= it.canvas.h %>
+          </summary>
+          <form method="post" action="/studio/works/<%= it.work.id %>/canvas"
+            class="absolute right-0 z-30 mt-2 w-64 bg-white border border-slate-200 rounded-xl p-3 shadow-lg space-y-2">
+            <p class="text-[11px] text-slate-500">Canvas size (px). Layers keep their relative position.</p>
+            <div class="flex items-center gap-1.5">
+              <input name="canvas_w" type="text" inputmode="numeric" pattern="[0-9]*" required value="<%= it.canvas.w %>"
+                class="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs" />
+              <span class="text-slate-400">×</span>
+              <input name="canvas_h" type="text" inputmode="numeric" pattern="[0-9]*" required value="<%= it.canvas.h %>"
+                class="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs" />
+            </div>
+            <button type="submit"
+              class="w-full bg-studio-navy text-white px-3 py-1.5 rounded-lg text-[11px] font-bold hover:bg-studio-navy-deep">
+              Apply size
+            </button>
+          </form>
+        </details>
       </div>
     <% } %>
 
@@ -94,8 +123,19 @@
           class="absolute object-contain cursor-move select-none touch-none"
           style="left: <%= l.box.left %>; top: <%= l.box.top %>; width: <%= l.box.width %>; height: <%= l.box.height %>; z-index: <%= l.slot.z_index %>;" />
       <% }) %>
-      <div id="resize-handle"
-        class="hidden absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-studio-gold border-2 border-white shadow cursor-nwse-resize touch-none z-50"></div>
+      <% [
+        ["nw", "cursor-nwse-resize"],
+        ["n", "cursor-ns-resize"],
+        ["ne", "cursor-nesw-resize"],
+        ["w", "cursor-ew-resize"],
+        ["e", "cursor-ew-resize"],
+        ["sw", "cursor-nesw-resize"],
+        ["s", "cursor-ns-resize"],
+        ["se", "cursor-nwse-resize"],
+      ].forEach(function (h) { %>
+        <div <%~ h[0] === "se" ? 'id="resize-handle"' : "" %> data-resize="<%= h[0] %>"
+          class="resize-handle hidden absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-studio-gold border-2 border-white shadow touch-none z-50 <%= h[1] %>"></div>
+      <% }) %>
       <% if (it.layers.length === 0) { %>
         <p class="absolute inset-0 flex items-center justify-center text-sm text-slate-400 px-6 text-center pointer-events-none">
           Drop your image files here
@@ -126,7 +166,7 @@
       </form>
     </div>
 
-    <% if (it.layers.length > 0) { %>
+    <% if (it.groups.length > 0) { %>
       <form id="layout-form" method="post" action="/studio/works/<%= it.work.id %>/layout" class="hidden"
         hx-post="/studio/works/<%= it.work.id %>/layout" hx-swap="none">
         <% it.groups.forEach(function (g) { %>
@@ -134,7 +174,6 @@
         <% }) %>
       </form>
 
-      <!-- Appears only after something moved -->
       <div id="save-bar" class="hidden max-w-lg mx-auto mt-2 items-center justify-center gap-2">
         <button id="layout-save" type="submit" form="layout-form"
           class="bg-studio-navy text-white px-4 py-2 rounded-xl text-xs font-extrabold hover:bg-studio-navy-deep">

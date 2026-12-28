@@ -5,7 +5,7 @@
 <% /* Border = what the canvas shows (the previewed variant, else the default). */ %>
 <% const shownId = it.previewId && g.parts.some(function (p) { return p.id === it.previewId; })
      ? it.previewId : g.defaultId; %>
-<section id="slot-card-<%= g.slot.id %>" class="bg-white border border-slate-200 rounded-2xl p-4">
+<section id="slot-card-<%= g.slot.id %>" <%~ it.oob ? `hx-swap-oob="${it.oob}"` : "" %> class="bg-white border border-slate-200 rounded-2xl p-4">
   <div class="flex items-center justify-between gap-2">
     <div class="min-w-0 flex items-center gap-1.5">
       <i class="bx bx-layer text-lg text-studio-gold-deep"></i>
